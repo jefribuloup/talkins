@@ -4,15 +4,18 @@ Semua request masuk lewat sini (lihat vercel.json).
 Struktur modular: logic berat ada di /lib, file ini cuma routing+orkestrasi
 -> supaya gampang porting ke Next.js API routes nanti (tiap route = 1 handler mandiri).
 """
+import json
 import os
+import queue
 import re
 import secrets
 import sys
+import threading
 import uuid
 
 import time
 
-from flask import Flask, request, jsonify, render_template, session, Response, abort
+from flask import Flask, request, jsonify, render_template, session, Response, abort, copy_current_request_context
 from markupsafe import escape
 from werkzeug.exceptions import HTTPException
 
@@ -490,13 +493,57 @@ def chat(file_id):
         return blocked
     guard.set_file(file_id)
     session_id = session["session_id"]
+    regenerate = bool(body.get("regenerate"))
+    if body.get("stream"):
+        return _stream_chat(session_id, file_id, message, lang, regenerate)
     try:
-        reply = chat_engine.ask(session_id, file_id, message, lang)
+        reply = chat_engine.ask(session_id, file_id, message, lang, regenerate=regenerate)
     except Exception as e:
-        return _error_response(
-            e, "Asisten AI sedang sibuk atau ada gangguan sementara. Tunggu beberapa saat lalu coba lagi.", 503
-        )
+        return _error_response(e, CHAT_BUSY_MESSAGE, 503)
     return jsonify(reply)
+
+
+CHAT_BUSY_MESSAGE = "Asisten AI sedang sibuk atau ada gangguan sementara. Tunggu beberapa saat lalu coba lagi."
+
+
+def _stream_chat(session_id, file_id, message, lang, regenerate):
+    """NDJSON, satu objek per baris:
+    {"type":"progress","percent":45,"stage":"think"} ... lalu {"type":"result",...} atau {"type":"error",...}."""
+    events = queue.Queue()
+
+    @copy_current_request_context  # session tetap terbaca untuk pencatatan kredit
+    def work():
+        try:
+            reply = chat_engine.ask(
+                session_id, file_id, message, lang, regenerate=regenerate,
+                on_progress=lambda percent, stage: events.put(
+                    {"type": "progress", "percent": percent, "stage": stage}
+                ),
+            )
+            events.put({"type": "result", **reply})
+        except ValueError as e:
+            events.put({"type": "error", "error": str(e)})
+        except Exception as e:
+            app.logger.exception("Error: %s", e)
+            events.put({"type": "error", "error": CHAT_BUSY_MESSAGE})
+        finally:
+            events.put(None)
+
+    worker = threading.Thread(target=work, daemon=True)
+
+    def generate():
+        worker.start()
+        while True:
+            event = events.get()
+            if event is None:
+                break
+            yield json.dumps(event, ensure_ascii=False) + "\n"
+
+    return Response(
+        generate(),
+        mimetype="application/x-ndjson",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @app.route("/api/files/<file_id>/chat/history", methods=["GET"])
