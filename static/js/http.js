@@ -158,6 +158,122 @@
     el.appendChild(close);
   }
 
+  // Pesan error dari server ditulis dalam bahasa Indonesia (lib/*.py, api/index.py).
+  // Saat UI berbahasa Inggris, pesan diterjemahkan di sini. {1}, {2} = bagian yang berubah.
+  // Kalau menambah pesan baru di server, tambahkan juga barisnya di bawah.
+  var SERVER_EN = [
+    ['Sheet "{1}" terlalu besar ({2} baris × {3} kolom). Maksimal {4} sel per sheet dan {5} sel per file. Pecah datanya atau hapus kolom/baris yang tidak perlu.',
+     'Sheet "{1}" is too large ({2} rows × {3} columns). The limit is {4} cells per sheet and {5} cells per file. Split the data or delete unneeded rows/columns.'],
+    ["File ini terlalu besar saat dibuka (lebih dari {1} MB isi data). Kurangi data (hapus sheet/kolom yang tidak perlu) lalu unggah lagi.", "This file is too large once opened (over {1} MB of data). Reduce it (remove unneeded sheets/columns) and upload again."],
+    ["File terlalu besar untuk diproses (maksimal {1} MB).", "The file is too large to process (maximum {1} MB)."],
+    ["File punya {1} sheet (maksimal {2}). Kurangi jumlah sheet lalu unggah lagi.", "The file has {1} sheets (maximum {2}). Remove some sheets and upload again."],
+    ["Format harus .xlsx / .xls / .xlsm", "The format must be .xlsx / .xls / .xlsm"],
+    ["Link tidak valid. Gunakan alamat yang diawali http:// atau https://", "Invalid link. Use an address starting with http:// or https://"],
+    ["Link tidak valid.", "Invalid link."],
+    ["Link tidak valid", "Invalid link"],
+    ["Link ini tidak bisa dipakai. Gunakan link publik (http/https) ke file .xlsx atau Google Sheets, bukan alamat internal/pribadi.", "This link can't be used. Use a public (http/https) link to an .xlsx file or Google Sheets, not an internal/private address."],
+    ["Gagal mengambil data dari link. Pastikan link bisa diakses publik (Google Sheets: Share -> Anyone with the link -> Viewer).", "Couldn't fetch data from the link. Make sure it's publicly accessible (Google Sheets: Share -> Anyone with the link -> Viewer)."],
+    ["Link dialihkan terlalu banyak kali.", "The link redirects too many times."],
+    ["Unduhan dari link terlalu lama. Coba lagi atau unggah file langsung.", "Downloading from the link took too long. Try again or upload the file directly."],
+    ["Unduhan dari link terputus. Coba lagi sebentar lagi.", "The download from the link was interrupted. Try again shortly."],
+    ["tujuan koneksi tidak diizinkan", "connection target not allowed"],
+    ["ID file Google Drive tidak valid.", "Invalid Google Drive file ID."],
+    ["Izin Google Drive tidak ditemukan. Coba unggah ulang dan setujui izin akses.", "Google Drive permission not found. Upload again and approve access."],
+    ["Tidak bisa menghubungi Google Drive. Coba lagi sebentar lagi.", "Can't reach Google Drive. Try again shortly."],
+    ["Izin Google Drive ditolak atau sudah habis. Coba unggah ulang dan setujui izin akses.", "Google Drive permission was denied or has expired. Upload again and approve access."],
+    ["File tidak ditemukan di Google Drive.", "File not found in Google Drive."],
+    ["Google Drive belum bisa membuka file ini. Coba lagi sebentar lagi.", "Google Drive couldn't open this file yet. Try again shortly."],
+    ["File ini ada di tempat sampah Google Drive.", "This file is in the Google Drive trash."],
+    ["Gagal mengunduh file dari Google Drive. Coba lagi sebentar lagi.", "Couldn't download the file from Google Drive. Try again shortly."],
+    ["Unduhan dari Google Drive terputus. Coba lagi sebentar lagi.", "The download from Google Drive was interrupted. Try again shortly."],
+    ["Server belum memiliki pustaka pembaca untuk format ini ({1}). Simpan file sebagai .xlsx lalu unggah ulang, atau hubungi admin.", "The server can't read this format yet ({1}). Save the file as .xlsx and upload again, or contact the admin."],
+    ["File/spreadsheet tidak bisa dibaca. Pastikan formatnya didukung (.xlsx/.xls/.xlsm) dan, untuk link, aksesnya publik.", "The file/spreadsheet can't be read. Make sure the format is supported (.xlsx/.xls/.xlsm) and, for links, that access is public."],
+    ["Tidak ada data yang bisa dibaca dari file/link ini", "No readable data in this file/link"],
+    ["Tidak ada file", "No file"],
+    ["File belum bisa dibaca. Pastikan formatnya .xlsx/.xls/.xlsm, tidak rusak, dan tidak diberi kata sandi.", "The file couldn't be read. Make sure it's .xlsx/.xls/.xlsm, not corrupted, and not password protected."],
+    ["Link belum bisa dibuka. Pastikan link-nya benar dan filenya bisa diakses publik, lalu coba lagi.", "The link couldn't be opened. Check that it's correct and publicly accessible, then try again."],
+    ["File dari Google Drive belum bisa diproses. Pastikan formatnya .xlsx/.xls/.xlsm lalu coba lagi.", "The Google Drive file couldn't be processed. Make sure it's .xlsx/.xls/.xlsm and try again."],
+    ["Sheet tidak ditemukan.", "Sheet not found."],
+    ["Sheet tidak ditemukan", "Sheet not found"],
+    ["Kolom {1} tidak ada di sheet ini", "Column {1} doesn't exist in this sheet"],
+    ["Aksi tidak dikenal: {1}", "Unknown action: {1}"],
+    ["Aksi pada data belum berhasil dijalankan. Coba lagi atau pilih aksi lain.", "The action couldn't be applied. Try again or choose another action."],
+    ["Posisi sel tidak valid", "Invalid cell position"],
+    ["Posisi sel di luar batas Excel", "Cell position is outside Excel's limits"],
+    ["Isian terlalu panjang (maksimal {1} karakter)", "Input is too long (maximum {1} characters)"],
+    ["Sel terlalu jauh dari data (maksimal {1} baris / {2} kolom setelah data terakhir)", "The cell is too far from the data (maximum {1} rows / {2} columns past the last data)"],
+    ["Terlalu banyak rumus isian (maksimal {1} per sheet)", "Too many formulas (maximum {1} per sheet)"],
+    ["row_start/row_count harus angka", "row_start/row_count must be numbers"],
+    ["row_start/row_end harus angka.", "row_start/row_end must be numbers."],
+    ["start_row/start_col harus angka.", "start_row/start_col must be numbers."],
+    ["sheet dan columns (daftar nama kolom) wajib diisi.", "sheet and columns (list of column names) are required."],
+    ["Kolom tidak ditemukan: {1}", "Column not found: {1}"],
+    ["Pilihan kosong atau formatnya salah.", "The selection is empty or badly formatted."],
+    ["Pilihan terlalu besar (maksimal {1} sel).", "The selection is too large (maximum {1} cells)."],
+    ["Referensi antar-sheet belum didukung.", "Cross-sheet references aren't supported yet."],
+    ["Array konstan / referensi tabel belum didukung.", "Array constants / table references aren't supported yet."],
+    ["Nama tidak dikenal: {1}", "Unknown name: {1}"],
+    ["Karakter tidak valid: {1}", "Invalid character: {1}"],
+    ["Ada bagian rumus yang tidak bisa dibaca.", "Part of the formula can't be read."],
+    ["Kurung buka hilang setelah nama fungsi.", "Missing opening parenthesis after the function name."],
+    ["Kurung tutup atau pemisah argumen hilang.", "Missing closing parenthesis or argument separator."],
+    ["Kurung tutup hilang.", "Missing closing parenthesis."],
+    ["Rumus tidak lengkap atau ada operator di tempat yang salah.", "The formula is incomplete or has a misplaced operator."],
+    ["Rumus harus diawali tanda =", "A formula must start with ="],
+    ["Rumus kosong.", "The formula is empty."],
+    ["Rumus terlalu panjang (maksimal {1} karakter).", "The formula is too long (maximum {1} characters)."],
+    ["Rumus terlalu bersarang.", "The formula is nested too deeply."],
+    ["Fungsi {1} belum didukung.", "The {1} function isn't supported yet."],
+    ["Rumus tidak bisa dibaca.", "The formula can't be read."],
+    ["IF butuh 2 atau 3 argumen.", "IF needs 2 or 3 arguments."],
+    ["IFERROR butuh 2 argumen.", "IFERROR needs 2 arguments."],
+    ["{1} butuh {2} argumen.", "{1} needs {2} arguments."],
+    ["TEXTJOIN butuh pemisah, abaikan-kosong, dan minimal 1 teks.", "TEXTJOIN needs a delimiter, ignore-empty, and at least 1 text."],
+    ["File ini belum punya sheet yang bisa dibuat slide.", "This file has no sheet that can be turned into slides."],
+    ["Deck slide tidak valid.", "Invalid slide deck."],
+    ["Terlalu banyak slide (maksimal {1}).", "Too many slides (maximum {1})."],
+    ["Deck terlalu besar (maksimal {1} KB).", "The deck is too large (maximum {1} KB)."],
+    ["Ada slide dengan jenis yang tidak dikenal.", "A slide has an unknown type."],
+    ["Struktur deck terlalu kompleks.", "The deck structure is too complex."],
+    ["Ada teks slide yang terlalu panjang.", "Some slide text is too long."],
+    ["Ada daftar di slide yang terlalu panjang.", "A list on a slide is too long."],
+    ["Slide belum berhasil dibuat. Coba lagi sebentar lagi.", "The slides couldn't be created. Try again shortly."],
+    ["Slide masih kosong, belum ada yang bisa dirapikan.", "The slides are empty, there's nothing to polish."],
+    ["Asisten AI belum bisa merapikan slide sekarang. Slide aslinya tetap aman, coba lagi nanti.", "The AI assistant can't polish the slides right now. Your original slides are safe; try again later."],
+    ["Slide masih kosong, belum ada yang bisa diunduh.", "The slides are empty, there's nothing to download."],
+    ["File PowerPoint belum berhasil dibuat. Coba lagi sebentar lagi.", "The PowerPoint file couldn't be created. Try again shortly."],
+    ["Tulis pertanyaanmu dulu, lalu kirim lagi.", "Type your question first, then send it again."],
+    ["Asisten AI sedang sibuk atau ada gangguan sementara. Tunggu beberapa saat lalu coba lagi.", "The AI assistant is busy or temporarily unavailable. Wait a moment and try again."],
+    ["Silakan masuk dulu.", "Please sign in first."],
+    ["Terlalu banyak permintaan. Coba lagi dalam sekitar {1} detik.", "Too many requests. Try again in about {1} seconds."],
+    ["Terlalu banyak permintaan. Coba lagi dalam sekitar {1} menit.", "Too many requests. Try again in about {1} minutes."],
+    ["Terlalu banyak permintaan. Coba lagi dalam sekitar {1} jam.", "Too many requests. Try again in about {1} hours."],
+    ["Fitur AI sedang dinonaktifkan sementara. Rekap, rumus, manipulasi data, dan slide tanpa AI tetap bisa dipakai.", "AI features are temporarily disabled. Summaries, formulas, data tools, and non-AI slides still work."],
+  ];
+
+  function translateServer(text) {
+    if (lang() !== "en" || typeof text !== "string") return text;
+    for (var i = 0; i < SERVER_EN.length; i++) {
+      var order = [];
+      var pattern = SERVER_EN[i][0]
+        .replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+        .replace(/\{(\d)\}/g, function (_, n) {
+          order.push(n);
+          return "(.+?)";
+        });
+      var match = text.match(new RegExp("^" + pattern + "$"));
+      if (!match) continue;
+      var vars = {};
+      order.forEach(function (n, k) {
+        var value = match[k + 1];
+        // angka ribuan gaya Indonesia (55.501) -> gaya Inggris (55,501)
+        vars[n] = /^\d{1,3}(\.\d{3})+$/.test(value) ? value.replace(/\./g, ",") : value;
+      });
+      return fill(SERVER_EN[i][1], vars);
+    }
+    return text; // pesan yang belum terdaftar ditampilkan apa adanya
+  }
+
   var nativeFetch = window.fetch;
   if (typeof nativeFetch === "function") {
     window.fetch = function () {
@@ -165,10 +281,16 @@
         function (res) {
           var nativeJson = res.json;
           res.json = function () {
-            return nativeJson.call(res).catch(function () {
-              // Body bukan JSON (teks polos / HTML dari server atau platform)
-              throw new Error(forStatus(res.status));
-            });
+            return nativeJson.call(res).then(
+              function (data) {
+                if (data && typeof data.error === "string") data.error = translateServer(data.error);
+                return data;
+              },
+              function () {
+                // Body bukan JSON (teks polos / HTML dari server atau platform)
+                throw new Error(forStatus(res.status));
+              }
+            );
           };
           return res;
         },
@@ -182,6 +304,7 @@
 
   window.MejaHttp = {
     forStatus: forStatus,
+    translateServer: translateServer,
     checkUploadSize: checkUploadSize,
     message: msg,
     renderStatus: renderStatus,
