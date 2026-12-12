@@ -44,7 +44,7 @@
       "footer.legal.privacy": "Kebijakan Privasi",
       "footer.legal.terms": "Syarat Layanan",
       "login.legal": "Dengan masuk atau mendaftar, kamu menyetujui <a href=\"/syarat\">Syarat Layanan</a> dan <a href=\"/privasi\">Kebijakan Privasi</a>.",
-      "workspace.chat.aiNote": "Pertanyaan dan cuplikan data (nama kolom, beberapa baris awal, statistik) dikirim ke penyedia AI (Google Gemini / Groq). Jangan unggah data rahasia. <a href=\"/privasi#ai\">Selengkapnya</a>",
+      "workspace.chat.aiNote": "Pertanyaan, ringkasan data (nama kolom, contoh baris, statistik), dan hasil perhitungan dari datamu (bisa memuat isi baris, termasuk nama) dikirim ke penyedia AI (Google Gemini / Groq). Jangan unggah data rahasia. <a href=\"/privasi#ai\">Selengkapnya</a>",
       "legal.delete.btn": "Hapus semua file & riwayat chat saya",
       "legal.delete.confirmTitle": "Hapus semua file dan riwayat chat?",
       "legal.delete.confirmMsg": "Semua file yang kamu unggah beserta riwayat chat-nya akan dihapus permanen dan tidak bisa dikembalikan.",
@@ -191,6 +191,24 @@
       "dashboard.filelist.delete": "Hapus",
       "dashboard.status.processing": "Memproses {name} ...",
       "common.loading": "Memuat data...",
+      "workspace.param.columnsOptional": "Kolom (opsional, mis. A, C)",
+      "workspace.param.column": "Kolom (mis. B)",
+      "workspace.param.columns": "Kolom (mis. D, E)",
+      "workspace.param.dropColumns": "Kolom yang dihapus (mis. C, F)",
+      "workspace.param.value": "Nilai",
+      "workspace.param.asc": "Naik (A-Z / kecil-besar)",
+      "workspace.param.desc": "Turun (Z-A / besar-kecil)",
+      "workspace.param.eq": "sama dengan",
+      "workspace.param.neq": "tidak sama dengan",
+      "workspace.param.gt": "lebih besar dari",
+      "workspace.param.lt": "lebih kecil dari",
+      "workspace.param.contains": "mengandung teks",
+      "workspace.err.action": "Gagal menerapkan aksi",
+      "workspace.err.slide": "Gagal membuat slide",
+      "workspace.err.delete": "Gagal menghapus file",
+      "workspace.err.link": "Gagal memproses link",
+      "workspace.err.upload": "Upload gagal",
+      "common.cancel": "Batal",
       "dashboard.status.success": "Berhasil: {count} sheet terbaca. Membuka ruang kerja...",
       "dashboard.filelist.meta": "{count} sheet · diunggah {date}",
 
@@ -376,7 +394,7 @@
       "footer.legal.privacy": "Privacy Policy",
       "footer.legal.terms": "Terms of Service",
       "login.legal": "By signing in or registering, you agree to the <a href=\"/syarat\">Terms of Service</a> and the <a href=\"/privasi\">Privacy Policy</a>.",
-      "workspace.chat.aiNote": "Your questions and data excerpts (column names, a few top rows, statistics) are sent to AI providers (Google Gemini / Groq). Don't upload confidential data. <a href=\"/privasi#ai\">Learn more</a>",
+      "workspace.chat.aiNote": "Your questions, a data summary (column names, sample rows, statistics), and query results from your data (which may include row contents, including names) are sent to AI providers (Google Gemini / Groq). Don't upload confidential data. <a href=\"/privasi#ai\">Learn more</a>",
       "legal.delete.btn": "Delete all my files & chat history",
       "legal.delete.confirmTitle": "Delete all files and chat history?",
       "legal.delete.confirmMsg": "All files you uploaded and their chat history will be permanently deleted and cannot be recovered.",
@@ -523,6 +541,24 @@
       "dashboard.filelist.delete": "Delete",
       "dashboard.status.processing": "Processing {name} ...",
       "common.loading": "Loading data...",
+      "workspace.param.columnsOptional": "Columns (optional, e.g. A, C)",
+      "workspace.param.column": "Column (e.g. B)",
+      "workspace.param.columns": "Columns (e.g. D, E)",
+      "workspace.param.dropColumns": "Columns to delete (e.g. C, F)",
+      "workspace.param.value": "Value",
+      "workspace.param.asc": "Ascending (A-Z / low-high)",
+      "workspace.param.desc": "Descending (Z-A / high-low)",
+      "workspace.param.eq": "equals",
+      "workspace.param.neq": "does not equal",
+      "workspace.param.gt": "greater than",
+      "workspace.param.lt": "less than",
+      "workspace.param.contains": "contains text",
+      "workspace.err.action": "Couldn't apply the action",
+      "workspace.err.slide": "Couldn't create the slides",
+      "workspace.err.delete": "Couldn't delete the file",
+      "workspace.err.link": "Couldn't process the link",
+      "workspace.err.upload": "Upload failed",
+      "common.cancel": "Cancel",
       "dashboard.status.success": "Success: {count} sheet(s) read. Opening workspace...",
       "dashboard.filelist.meta": "{count} sheet(s) · uploaded {date}",
 
@@ -668,18 +704,59 @@
     },
   };
 
+  // Teks di atribut (aria-label/title) dan judul tab yang di template belum punya data-i18n:
+  // [Indonesia, English], dicocokkan dua arah supaya toggle bisa bolak-balik.
+  const ATTR_TEXT = [
+    ["Tutup", "Close"],
+    ["Menu utama", "Main menu"],
+    ["Menu akun", "Account menu"],
+    ["Ganti bahasa", "Switch language"],
+    ["Ganti tema", "Switch theme"],
+    ["Sebelumnya", "Previous"],
+    ["Berikutnya", "Next"],
+    ["Langkah", "Steps"],
+  ];
+  const PAGE_TITLES = [
+    ["Cara Kerja — Talkins", "How It Works — Talkins"],
+    ["Ruang Kerja — Talkins", "Workspace — Talkins"],
+    ["Dashboard — Talkins", "Dashboard — Talkins"],
+    ["Pengaturan — Talkins", "Settings — Talkins"],
+    ["Kebijakan Privasi — Talkins", "Privacy Policy — Talkins"],
+    ["Syarat Layanan — Talkins", "Terms of Service — Talkins"],
+    ["Talkins — ngobrol dengan file Excel-mu", "Talkins — chat with your Excel files"],
+  ];
+
+  function swap(pairs, value, lang) {
+    const pair = pairs.find((p) => p[0] === value || p[1] === value);
+    return pair ? pair[lang === "en" ? 1 : 0] : null;
+  }
+
+  function applyAttributes(lang) {
+    ["aria-label", "title"].forEach((attr) => {
+      document.querySelectorAll("[" + attr + "]").forEach((el) => {
+        const next = swap(ATTR_TEXT, el.getAttribute(attr), lang);
+        if (next) el.setAttribute(attr, next);
+      });
+    });
+    const title = swap(PAGE_TITLES, document.title, lang);
+    if (title) document.title = title;
+  }
+
   function applyLang(lang) {
     const dict = DICT[lang] || DICT.id;
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
-      if (!(key in dict)) return;
-      if (el.hasAttribute("data-i18n-html")) {
-        el.innerHTML = dict[key];
-      } else {
-        el.textContent = dict[key];
-      }
+      if (key in dict && !el.hasAttribute("data-i18n-html")) el.textContent = dict[key];
     });
+
+    // data-i18n-html="kunci" (teks berisi tautan). Dulu terlewat sehingga tidak ikut diterjemahkan.
+    document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+      const key = el.getAttribute("data-i18n-html") || el.getAttribute("data-i18n");
+      if (key in dict) el.innerHTML = dict[key];
+    });
+
+    applyAttributes(lang);
 
     document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
       const key = el.getAttribute("data-i18n-placeholder");
