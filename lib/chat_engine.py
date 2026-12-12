@@ -8,6 +8,7 @@ import csv
 import io
 import os
 import time
+from contextvars import ContextVar
 import re
 import json
 import requests
@@ -260,14 +261,34 @@ def _clean_error(e):
     return msg
 
 
-def _gemini_request(model, body):
+# Batas waktu (detik). Fungsi Vercel dibatasi 60 detik, jadi satu pertanyaan diberi total 50 detik.
+ASK_DEADLINE_SECONDS = 50
+GEMINI_TIMEOUT = 20
+GEMINI_FALLBACK_TIMEOUT = 15
+GROQ_TIMEOUT = 15
+MIN_CALL_SECONDS = 3
+_deadline = ContextVar("llm_deadline", default=None)
+
+
+def _timeout(limit):
+    """Timeout panggilan = batas provider, dipotong sisa waktu pertanyaan."""
+    deadline = _deadline.get()
+    if deadline is None:  # pemakaian di luar chat (slide, rapikan teks)
+        return 30
+    left = deadline - time.time()
+    if left < MIN_CALL_SECONDS:
+        raise RuntimeError("waktu pertanyaan habis")
+    return min(limit, left)
+
+
+def _gemini_request(model, body, timeout=30):
     # API key lewat header (bukan ?key=) supaya tidak ikut muncul di pesan error/log.
     base = GEMINI_URL.rsplit("/models/", 1)[0]
     return requests.post(
         f"{base}/models/{model}:generateContent",
         headers={"x-goog-api-key": GEMINI_API_KEY},
         json=body,
-        timeout=30,
+        timeout=timeout,
     )
 
 
@@ -298,10 +319,16 @@ def _call_gemini(system_prompt, history, user_message):
     used = GEMINI_MODEL
     for i, model in enumerate(attempts):
         used = model
-        resp = _gemini_request(model, body)
+        last = i == len(attempts) - 1
+        try:
+            resp = _gemini_request(model, body, _timeout(GEMINI_FALLBACK_TIMEOUT if i else GEMINI_TIMEOUT))
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+            if last:
+                raise
+            continue  # model utama tidak menjawab -> langsung coba model cadangan
         if resp.status_code not in (429, 500, 502, 503, 504):
             break
-        if i < len(attempts) - 1:
+        if not last:
             time.sleep(1.5)
     resp.raise_for_status()
     data = resp.json()
@@ -326,7 +353,7 @@ def _call_groq(system_prompt, history, user_message):
         headers={"Authorization": f"Bearer {GROQ_API_KEY}"},
         json={"model": GROQ_MODEL, "messages": messages, "temperature": 0.4,
               "max_completion_tokens": MAX_OUTPUT_TOKENS},
-        timeout=30,
+        timeout=_timeout(GROQ_TIMEOUT),
     )
     resp.raise_for_status()
     data = resp.json()
@@ -465,12 +492,15 @@ def ask(session_id, file_id, message, lang="id"):
     message = (message or "")[:MAX_USER_MESSAGE_CHARS]
     history = _trim_history(db.get_chat_history(session_id, file_id, limit=20))
 
-    sheet_names = db.list_sheet_names(file_id)
-    relevant_sheets = _select_relevant_sheets(file_id, message, history, sheet_names)
-
-    answer, provider_used = _answer_with_data(
-        file_id, message, history, sheet_names, relevant_sheets, lang
-    )
+    token = _deadline.set(time.time() + ASK_DEADLINE_SECONDS)
+    try:
+        sheet_names = db.list_sheet_names(file_id)
+        relevant_sheets = _select_relevant_sheets(file_id, message, history, sheet_names)
+        answer, provider_used = _answer_with_data(
+            file_id, message, history, sheet_names, relevant_sheets, lang
+        )
+    finally:
+        _deadline.reset(token)
 
     # LLM sendiri menilai pertanyaan di luar konteks -> ganti dengan pesan penolakan baku
     off_topic = OFF_TOPIC_MARKER in answer
