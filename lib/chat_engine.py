@@ -444,17 +444,18 @@ def _result_text(result):
     return f"HASIL QUERY ({len(result['rows'])} baris):\n{buf.getvalue()}{note}"
 
 
-def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, lang):
+def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, lang, report):
     """README + SQL bertahap. Return (jawaban, provider)."""
-    sheets = {
-        s: (db.get_sheet(file_id, s, version="working") or [], _get_columns(file_id, s))
-        for s in relevant_sheets
-    }
+    sheets = {}
+    for i, s in enumerate(relevant_sheets):
+        sheets[s] = (db.get_sheet(file_id, s, version="working") or [], _get_columns(file_id, s))
+        report(10 + 20 * (i + 1) // len(relevant_sheets), "load")
     readme = "\n\n".join(build_readme(s, r, c) for s, (r, c) in sheets.items())[:MAX_README_CHARS]
     skipped = [s for s in sheet_names if s not in sheets]
     if skipped:
         readme += "\n\n(Sheet lain yang tidak dimuat: " + ", ".join(skipped) + ")"
 
+    report(35, "prepare")
     started = time.time()
     with DataQuery(sheets) as dq:
         system = (
@@ -463,6 +464,7 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
             + "\n\nSKEMA SQL:\n" + dq.schema_text()
         )
         turns, prompt = list(history), message
+        report(45, "think")
         for step in range(MAX_QUERIES + 1):
             # panggilan lanjutan dicatat sebagai chat_query (0 kredit): 1 pertanyaan = 1 kredit
             answer, provider = _call_llm(system, turns, prompt, kind="chat" if step == 0 else "chat_query")
@@ -471,6 +473,8 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
                 return answer, provider
             if step == MAX_QUERIES:
                 break
+            base = 50 + step * 10  # tiap putaran query: 10%
+            report(base, "query")
             try:
                 feedback = _result_text(dq.run(sql))
             except QueryError as e:
@@ -479,6 +483,7 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
                 feedback += "\n\nJANGAN meminta query lagi. Berikan jawaban akhir dari hasil yang sudah ada."
             turns += [{"role": "user", "content": prompt}, {"role": "assistant", "content": answer}]
             prompt = feedback
+            report(base + 5, "analyze")
 
     fallback = {
         "en": "I couldn't finish calculating that. Please narrow the question (for example, name the column).",
@@ -487,17 +492,31 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
     return fallback.get(lang, fallback["id"]), provider
 
 
-def ask(session_id, file_id, message, lang="id"):
+def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=False):
+    """on_progress(persen, tahap) dipanggil setiap ada langkah nyata yang selesai/dimulai.
+    Tahap: start, load, prepare, think, query, analyze, save, done.
+    regenerate=True: tombol reload, jawaban lama untuk pertanyaan ini tidak dipakai sebagai konteks."""
+    def report(percent, stage):
+        if on_progress:
+            on_progress(percent, stage)
+
+    report(5, "start")
     guard.set_file(file_id)
     message = (message or "")[:MAX_USER_MESSAGE_CHARS]
     history = _trim_history(db.get_chat_history(session_id, file_id, limit=20))
+
+    if regenerate:
+        for i in range(len(history) - 1, -1, -1):
+            if history[i]["role"] == "user" and history[i]["content"] == message:
+                del history[i:i + 2]
+                break
 
     token = _deadline.set(time.time() + ASK_DEADLINE_SECONDS)
     try:
         sheet_names = db.list_sheet_names(file_id)
         relevant_sheets = _select_relevant_sheets(file_id, message, history, sheet_names)
         answer, provider_used = _answer_with_data(
-            file_id, message, history, sheet_names, relevant_sheets, lang
+            file_id, message, history, sheet_names, relevant_sheets, lang, report
         )
     finally:
         _deadline.reset(token)
@@ -508,12 +527,14 @@ def ask(session_id, file_id, message, lang="id"):
         answer = _refusal_text(file_id, sheet_names, lang)
         relevant_sheets = []
 
+    report(95, "save")
     db.save_chat_message(session_id, file_id, "user", message)
     db.save_chat_message(session_id, file_id, "assistant", answer)
 
     out = {"answer": answer, "provider": provider_used, "sheets_used": relevant_sheets}
     if off_topic:
         out["off_topic"] = True
+    report(100, "done")
     return out
 
 
