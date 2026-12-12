@@ -257,11 +257,9 @@
       });
       if (SHOW_ONE_TAP_POPUP) {
         gid().prompt(function (n) {
-          // Bantu diagnosa: alasan popup tidak tampil terlihat di Console browser (F12)
-          try {
-            if (n.isNotDisplayed && n.isNotDisplayed()) console.warn("One Tap tidak tampil:", n.getNotDisplayedReason());
-            else if (n.isSkippedMoment && n.isSkippedMoment()) console.info("One Tap dilewati:", n.getSkippedReason());
-          } catch (e) { /* FedCM: metode ini tidak selalu tersedia */ }
+          // Hanya method yang masih didukung FedCM
+          if (n.isSkippedMoment()) console.info("One Tap dilewati");
+          else if (n.isDismissedMoment()) console.info("One Tap ditutup:", n.getDismissedReason());
         });
       }
     }
