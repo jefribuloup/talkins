@@ -53,7 +53,6 @@
           
         </label>
         <button type="submit" class="btn btn-primary login-submit" data-i18n="login.submit.register">Daftar</button>
-        <small class="login-hint login-legal" data-i18n-html="login.legal">Dengan masuk atau mendaftar, kamu menyetujui <a href="/syarat">Syarat Layanan</a> dan <a href="/privasi">Kebijakan Privasi</a>.</small>
       </form>
 </div>
     {% else %}
@@ -73,8 +72,6 @@
           
         </label>
         <button type="submit" class="btn btn-primary login-submit" data-i18n="login.submit.login">Masuk</button>
-        <small class="login-hint login-legal" data-i18n-html="login.legal">Dengan masuk atau mendaftar, kamu menyetujui <a href="/syarat">Syarat Layanan</a> dan <a href="/privasi">Kebijakan Privasi</a>.</small>
-        <small class="login-hint login-google-hint" data-i18n="login.hint.google">Daftar lewat Google? Gunakan tombol “Masuk dengan Google” di bawah. Akun Google tidak memakai kata sandi.</small>
       </form>
 </div>
     {% endif %}
@@ -96,6 +93,11 @@
       </svg>
       <span data-i18n="login.google.{{ mode }}">{{ "Daftar dengan Google" if mode == "register" else "Masuk dengan Google" }}</span>
     </a>
+
+    {% if mode != "register" %}
+    <small class="login-hint login-google-hint" data-i18n="login.hint.google">Daftar lewat Google? Gunakan tombol “Masuk dengan Google” di atas. Akun Google tidak memakai kata sandi.</small>
+    {% endif %}
+    <small class="login-hint login-legal" data-i18n-html="login.legal">Dengan masuk atau mendaftar, kamu menyetujui <a href="/syarat">Syarat Layanan</a> dan <a href="/privasi">Kebijakan Privasi</a>.</small>
   </section>
 </main>
 
@@ -255,7 +257,6 @@
         width: Math.min(320, Math.max(200, btnBox.clientWidth || 280)),
         locale: (window.MejaDataI18n && window.MejaDataI18n.getLang()) || "id",
       });
-      console.count("startGoogle"); // sementara, untuk diagnosa
 
       if (SHOW_ONE_TAP_POPUP) {
         // Hanya satu prompt() aktif: batalkan jadwal lama bila script dijalankan ulang
