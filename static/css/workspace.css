@@ -948,3 +948,49 @@ body.deck-open { overflow: hidden; }
     min-height: 540px;
   }
 }
+
+/* ---------- Chat: progres nyata + tombol salin / jawab ulang ---------- */
+.chat-progress-label {
+  font-variant-numeric: tabular-nums; /* angka persen tidak membuat teks bergeser */
+}
+
+.chat-actions {
+  display: flex;
+  flex: none;
+  align-self: flex-start;
+  gap: 2px;
+  margin-top: -10px;
+}
+
+.chat-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background-color 0.15s, color 0.15s;
+}
+
+.chat-action:hover {
+  background: rgba(127, 127, 127, 0.16);
+  color: var(--text-strong, inherit);
+}
+
+.chat-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* layar sentuh: area tekan lebih besar */
+@media (pointer: coarse) {
+  .chat-action {
+    width: 40px;
+    height: 40px;
+  }
+}
