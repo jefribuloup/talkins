@@ -255,12 +255,18 @@
         width: Math.min(320, Math.max(200, btnBox.clientWidth || 280)),
         locale: (window.MejaDataI18n && window.MejaDataI18n.getLang()) || "id",
       });
+      console.count("startGoogle"); // sementara, untuk diagnosa
+
       if (SHOW_ONE_TAP_POPUP) {
-        gid().prompt(function (n) {
-          // Hanya method yang masih didukung FedCM
-          if (n.isSkippedMoment()) console.info("One Tap dilewati");
-          else if (n.isDismissedMoment()) console.info("One Tap ditutup:", n.getDismissedReason());
-        });
+        // Hanya satu prompt() aktif: batalkan jadwal lama bila script dijalankan ulang
+        clearTimeout(window.__oneTapTimer);
+        window.__oneTapTimer = setTimeout(function () {
+          if (left) return;
+          gid().prompt(function (n) {
+            if (n.isSkippedMoment()) console.info("One Tap dilewati");
+            else if (n.isDismissedMoment()) console.info("One Tap ditutup:", n.getDismissedReason());
+          });
+        }, 400);
       }
     }
 
