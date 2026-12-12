@@ -1738,51 +1738,226 @@
   async function loadChatHistory() {
     const res = await fetch(api("/chat/history"));
     const rows = await res.json();
-    rows.forEach((r) => appendMessage(r.role === "user" ? "user" : "assistant", r.content));
+    let question = "";
+    rows.forEach((r) => {
+      const isUser = r.role === "user";
+      const el = appendMessage(isUser ? "user" : "assistant", r.content);
+      if (isUser) question = r.content;
+      else if (question) addChatActions(el, question);
+    });
+    chatLog.scrollTop = chatLog.scrollHeight;
   }
 
-  chatForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const message = chatInput.value.trim();
-    if (!message) return;
-    appendMessage("user", message);
-    chatInput.value = "";
-    appendMessage("assistant", "");
-    const thinkingEl = chatLog.lastChild;
-    // preloader khusus chat: spinner kecil + teks "Berpikir..." di dalam bubble
-    // (teks ikut diterjemahkan kalau user ganti bahasa selama menunggu)
-    thinkingEl.classList.add("chat-thinking");
-    thinkingEl.innerHTML =
+  // ----- Progres nyata dari server + tombol salin / tanya ulang -----
+
+  // Tahap dikirim server (lib/chat_engine.py) setiap ada langkah yang benar-benar dikerjakan.
+  const CHAT_STAGES = {
+    id: {
+      start: "Memulai", load: "Memuat data", prepare: "Menyiapkan tabel", think: "Menunggu AI",
+      query: "Menghitung data", analyze: "Menganalisis hasil", save: "Menyimpan jawaban",
+      done: "Selesai", copy: "Salin jawaban", copied: "Tersalin", reload: "Jawab ulang",
+    },
+    en: {
+      start: "Starting", load: "Loading data", prepare: "Preparing tables", think: "Waiting for AI",
+      query: "Calculating", analyze: "Analyzing results", save: "Saving answer",
+      done: "Done", copy: "Copy answer", copied: "Copied", reload: "Regenerate answer",
+    },
+  };
+  const COPY_ICON =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+    '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg>';
+  const CHECK_ICON =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+    '<path d="M5 12l5 5L20 7"/></svg>';
+  const RELOAD_ICON =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+    '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>';
+  let chatBusy = false;
+
+  function chatLang() {
+    return window.MejaDataI18n && window.MejaDataI18n.getLang() === "en" ? "en" : "id";
+  }
+
+  function chatLabel(key) {
+    return CHAT_STAGES[chatLang()][key] || key;
+  }
+
+  function actionButton(action, icon) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chat-action";
+    btn.dataset.action = action;
+    btn.innerHTML = icon;
+    btn.title = chatLabel(action);
+    btn.setAttribute("aria-label", btn.title);
+    return btn;
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      // cadangan untuk browser yang menolak Clipboard API
+      const area = document.createElement("textarea");
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      const ok = document.execCommand("copy");
+      area.remove();
+      if (!ok) throw e;
+    }
+  }
+
+  // Deretan ikon di bawah bubble jawaban (setelah keterangan sheet, kalau ada).
+  function addChatActions(bubble, question) {
+    const bar = document.createElement("div");
+    bar.className = "chat-actions";
+    const copy = actionButton("copy", COPY_ICON);
+    copy.addEventListener("click", async () => {
+      try {
+        await copyText(bubble.innerText.trim());
+      } catch (e) {
+        return;
+      }
+      copy.innerHTML = CHECK_ICON;
+      copy.title = chatLabel("copied");
+      setTimeout(() => {
+        copy.innerHTML = COPY_ICON;
+        copy.title = chatLabel("copy");
+      }, 1500);
+    });
+    const reload = actionButton("reload", RELOAD_ICON);
+    reload.addEventListener("click", () => {
+      if (!chatBusy) requestAnswer(question, bubble, true);
+    });
+    bar.append(copy, reload);
+    let anchor = bubble;
+    if (anchor.nextElementSibling && anchor.nextElementSibling.classList.contains("chat-msg-meta")) {
+      anchor = anchor.nextElementSibling;
+    }
+    anchor.after(bar);
+  }
+
+  // Hapus keterangan sheet & tombol milik satu bubble (dipakai saat jawab ulang).
+  function clearChatExtras(bubble) {
+    let next = bubble.nextElementSibling;
+    while (next && (next.classList.contains("chat-msg-meta") || next.classList.contains("chat-actions"))) {
+      next.remove();
+      next = bubble.nextElementSibling;
+    }
+  }
+
+  function renderProgress(bubble) {
+    const label = bubble.querySelector(".chat-progress-label");
+    if (label) {
+      label.textContent = chatLabel(label.dataset.stage) + "... " + label.dataset.percent + "%";
+    }
+  }
+
+  // Baca balasan NDJSON: baris "progress" memperbarui persentase, baris terakhir berisi hasil/error.
+  async function readChatStream(res, bubble) {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      buffer += done ? decoder.decode() + "\n" : decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "progress") {
+          const label = bubble.querySelector(".chat-progress-label");
+          if (label) {
+            label.dataset.percent = event.percent;
+            label.dataset.stage = event.stage;
+            renderProgress(bubble);
+          }
+        } else if (event.type === "result") {
+          return event;
+        } else {
+          throw new Error(event.error || t("workspace.chat.errorAnswer"));
+        }
+      }
+      if (done) throw new Error(t("workspace.chat.errorAnswer"));
+    }
+  }
+
+  async function requestAnswer(message, bubble, regenerate) {
+    chatBusy = true;
+    const previous = regenerate ? bubble.innerHTML : null;
+    const extras = [];
+    if (regenerate) {
+      let next = bubble.nextElementSibling;
+      while (next && (next.classList.contains("chat-msg-meta") || next.classList.contains("chat-actions"))) {
+        extras.push(next);
+        next = next.nextElementSibling;
+      }
+      clearChatExtras(bubble);
+    }
+    bubble.classList.add("chat-thinking");
+    bubble.setAttribute("role", "status");
+    bubble.innerHTML =
       '<span class="chat-spin" aria-hidden="true"></span>' +
-      '<span data-i18n="workspace.chat.thinking">' + t("workspace.chat.thinking") + "</span>";
-    thinkingEl.setAttribute("role", "status");
-    chatLog.scrollTop = chatLog.scrollHeight;
+      '<span class="chat-progress-label" data-percent="0" data-stage="start"></span>';
+    renderProgress(bubble);
+    if (!regenerate) chatLog.scrollTop = chatLog.scrollHeight;
+
+    const finish = () => {
+      bubble.classList.remove("chat-thinking");
+      bubble.removeAttribute("role");
+    };
 
     try {
       const res = await fetch(api("/chat"), {
         method: "POST",
         noLoader: true, // chat punya preloader sendiri, jangan tampilkan preloader global
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message, lang: window.MejaDataI18n ? window.MejaDataI18n.getLang() : "id" }),
+        body: JSON.stringify({ message, lang: chatLang(), stream: true, regenerate }),
       });
-      const data = await res.json();
+      const streamed = (res.headers.get("Content-Type") || "").includes("ndjson");
+      const data = streamed ? await readChatStream(res, bubble) : await res.json();
       if (!res.ok) throw new Error(data.error || t("workspace.chat.errorAnswer"));
-      thinkingEl.classList.remove("chat-thinking");
-      thinkingEl.removeAttribute("role");
-      thinkingEl.innerHTML = renderMarkdown(data.answer);
+      finish();
+      bubble.innerHTML = renderMarkdown(data.answer);
       if (data.sheets_used && data.sheets_used.length) {
         const m = document.createElement("div");
         m.className = "chat-msg-meta";
         m.dataset.sheets = data.sheets_used.join(", ");
         renderSheetsMeta(m);
-        chatLog.appendChild(m);
-        chatLog.scrollTop = chatLog.scrollHeight;
+        bubble.after(m);
       }
+      addChatActions(bubble, message);
     } catch (err) {
-      thinkingEl.classList.remove("chat-thinking");
-      thinkingEl.removeAttribute("role");
-      thinkingEl.textContent = t("workspace.chat.errorPrefix") + ": " + err.message;
+      finish();
+      const errorText = t("workspace.chat.errorPrefix") + ": " + err.message;
+      if (regenerate) {
+        // jawaban lama tetap dipertahankan, error ditampilkan di bawahnya
+        bubble.innerHTML = previous;
+        bubble.after(...extras.filter((el) => !el.dataset.error));
+        const note = document.createElement("div");
+        note.className = "chat-msg-meta";
+        note.dataset.error = "1";
+        note.textContent = errorText;
+        bubble.after(note);
+      } else {
+        bubble.textContent = errorText;
+        addChatActions(bubble, message); // supaya bisa dicoba lagi
+      }
+    } finally {
+      chatBusy = false;
     }
+    if (!regenerate) chatLog.scrollTop = chatLog.scrollHeight;
+  }
+
+  chatForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const message = chatInput.value.trim();
+    if (!message || chatBusy) return;
+    appendMessage("user", message);
+    chatInput.value = "";
+    requestAnswer(message, appendMessage("assistant", ""), false);
   });
 
   function renderSheetsMeta(el) {
@@ -1792,6 +1967,11 @@
   // Ganti bahasa: render ulang semua teks yang dibuat lewat JS (bukan data-i18n statis)
   window.addEventListener("mejadata:langchange", () => {
     chatLog.querySelectorAll(".chat-msg-meta[data-sheets]").forEach(renderSheetsMeta);
+    chatLog.querySelectorAll(".chat-thinking").forEach(renderProgress);
+    chatLog.querySelectorAll(".chat-action").forEach((btn) => {
+      btn.title = chatLabel(btn.dataset.action);
+      btn.setAttribute("aria-label", btn.title);
+    });
     renderGridInfo();
     markRecapStale();
     renderFormulaPanel();
