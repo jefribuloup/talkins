@@ -885,3 +885,6 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 .login-card .gsi-wrap { margin: 4px 0 0; }
 /* display:flex pada elemen ini menimpa atribut [hidden]; paksa tersembunyi agar tombol Google tidak dobel */
 .btn-google[hidden], .gsi-wrap[hidden] { display: none !important; }
+
+/* Teks di bawah tombol Google */
+.login-card > .login-google-hint { display: block; margin-top: 12px; line-height: 1.5; }
