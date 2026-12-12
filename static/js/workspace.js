@@ -1648,26 +1648,26 @@
   // ---------- Toolbar manipulasi ----------
 
   const PARAM_FORMS = {
-    drop_na: () => `<input data-k="columns" placeholder="Kolom (opsional, mis. A, C)">`,
-    drop_duplicates: () => `<input data-k="columns" placeholder="Kolom (opsional, mis. A, C)">`,
+    drop_na: () => `<input data-k="columns" placeholder="${t("workspace.param.columnsOptional")}">`,
+    drop_duplicates: () => `<input data-k="columns" placeholder="${t("workspace.param.columnsOptional")}">`,
     sort: () => `
-      <input data-k="column" placeholder="Kolom (mis. B)">
+      <input data-k="column" placeholder="${t("workspace.param.column")}">
       <select data-k="ascending">
-        <option value="true">Naik (A-Z / kecil-besar)</option>
-        <option value="false">Turun (Z-A / besar-kecil)</option>
+        <option value="true">${t("workspace.param.asc")}</option>
+        <option value="false">${t("workspace.param.desc")}</option>
       </select>`,
     filter_rows: () => `
-      <input data-k="column" placeholder="Kolom (mis. B)">
+      <input data-k="column" placeholder="${t("workspace.param.column")}">
       <select data-k="condition">
-        <option value="eq">sama dengan</option>
-        <option value="neq">tidak sama dengan</option>
-        <option value="gt">lebih besar dari</option>
-        <option value="lt">lebih kecil dari</option>
-        <option value="contains">mengandung teks</option>
+        <option value="eq">${t("workspace.param.eq")}</option>
+        <option value="neq">${t("workspace.param.neq")}</option>
+        <option value="gt">${t("workspace.param.gt")}</option>
+        <option value="lt">${t("workspace.param.lt")}</option>
+        <option value="contains">${t("workspace.param.contains")}</option>
       </select>
-      <input data-k="value" placeholder="Nilai">`,
-    cast_numeric: () => `<input data-k="columns" placeholder="Kolom (mis. D, E)">`,
-    drop_column: () => `<input data-k="columns" placeholder="Kolom yang dihapus (mis. C, F)">`,
+      <input data-k="value" placeholder="${t("workspace.param.value")}">`,
+    cast_numeric: () => `<input data-k="columns" placeholder="${t("workspace.param.columns")}">`,
+    drop_column: () => `<input data-k="columns" placeholder="${t("workspace.param.dropColumns")}">`,
   };
 
   opAction.addEventListener("change", () => {
@@ -1699,7 +1699,7 @@
         body: JSON.stringify(op),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal menerapkan aksi");
+      if (!res.ok) throw new Error(data.error || t("workspace.err.action"));
       await loadPreview();
     } catch (err) {
       alert(err.message);
@@ -1738,12 +1738,10 @@
   async function loadChatHistory() {
     const res = await fetch(api("/chat/history"));
     const rows = await res.json();
-    let question = "";
     rows.forEach((r) => {
       const isUser = r.role === "user";
       const el = appendMessage(isUser ? "user" : "assistant", r.content);
-      if (isUser) question = r.content;
-      else if (question) addChatActions(el, question);
+      if (isUser) addChatActions(el, r.content);
     });
     chatLog.scrollTop = chatLog.scrollHeight;
   }
@@ -1755,12 +1753,12 @@
     id: {
       start: "Memulai", load: "Memuat data", prepare: "Menyiapkan tabel", think: "Menunggu AI",
       query: "Menghitung data", analyze: "Menganalisis hasil", save: "Menyimpan jawaban",
-      done: "Selesai", copy: "Salin jawaban", copied: "Tersalin", reload: "Jawab ulang",
+      done: "Selesai", copy: "Salin pertanyaan", copied: "Tersalin", reload: "Kirim ulang pertanyaan",
     },
     en: {
       start: "Starting", load: "Loading data", prepare: "Preparing tables", think: "Waiting for AI",
       query: "Calculating", analyze: "Analyzing results", save: "Saving answer",
-      done: "Done", copy: "Copy answer", copied: "Copied", reload: "Regenerate answer",
+      done: "Done", copy: "Copy question", copied: "Copied", reload: "Resend question",
     },
   };
   const COPY_ICON =
@@ -1808,14 +1806,26 @@
     }
   }
 
-  // Deretan ikon di bawah bubble jawaban (setelah keterangan sheet, kalau ada).
-  function addChatActions(bubble, question) {
+  // Bubble jawaban milik satu pertanyaan (dibuat kalau belum ada).
+  function answerBubbleFor(userBubble) {
+    let next = userBubble.nextElementSibling;
+    while (next && !next.classList.contains("chat-msg")) next = next.nextElementSibling;
+    if (next && next.classList.contains("chat-msg-assistant")) return next;
+    const bubble = document.createElement("div");
+    bubble.className = "chat-msg chat-msg-assistant";
+    chatLog.insertBefore(bubble, next);
+    return bubble;
+  }
+
+  // Ikon salin & kirim ulang di bawah bubble PERTANYAAN user.
+  function addChatActions(userBubble, question) {
     const bar = document.createElement("div");
     bar.className = "chat-actions";
+    bar.style.alignSelf = "flex-end"; // sejajar dengan bubble user (kanan)
     const copy = actionButton("copy", COPY_ICON);
     copy.addEventListener("click", async () => {
       try {
-        await copyText(bubble.innerText.trim());
+        await copyText(question);
       } catch (e) {
         return;
       }
@@ -1828,17 +1838,13 @@
     });
     const reload = actionButton("reload", RELOAD_ICON);
     reload.addEventListener("click", () => {
-      if (!chatBusy) requestAnswer(question, bubble, true);
+      if (!chatBusy) requestAnswer(question, answerBubbleFor(userBubble), true);
     });
     bar.append(copy, reload);
-    let anchor = bubble;
-    if (anchor.nextElementSibling && anchor.nextElementSibling.classList.contains("chat-msg-meta")) {
-      anchor = anchor.nextElementSibling;
-    }
-    anchor.after(bar);
+    userBubble.after(bar);
   }
 
-  // Hapus keterangan sheet & tombol milik satu bubble (dipakai saat jawab ulang).
+  // Hapus keterangan milik satu bubble jawaban (dipakai saat kirim ulang).
   function clearChatExtras(bubble) {
     let next = bubble.nextElementSibling;
     while (next && (next.classList.contains("chat-msg-meta") || next.classList.contains("chat-actions"))) {
@@ -1928,7 +1934,6 @@
         renderSheetsMeta(m);
         bubble.after(m);
       }
-      addChatActions(bubble, message);
     } catch (err) {
       finish();
       const errorText = t("workspace.chat.errorPrefix") + ": " + err.message;
@@ -1943,7 +1948,6 @@
         bubble.after(note);
       } else {
         bubble.textContent = errorText;
-        addChatActions(bubble, message); // supaya bisa dicoba lagi
       }
     } finally {
       chatBusy = false;
@@ -1955,7 +1959,7 @@
     e.preventDefault();
     const message = chatInput.value.trim();
     if (!message || chatBusy) return;
-    appendMessage("user", message);
+    addChatActions(appendMessage("user", message), message);
     chatInput.value = "";
     requestAnswer(message, appendMessage("assistant", ""), false);
   });
@@ -1968,6 +1972,11 @@
   window.addEventListener("mejadata:langchange", () => {
     chatLog.querySelectorAll(".chat-msg-meta[data-sheets]").forEach(renderSheetsMeta);
     chatLog.querySelectorAll(".chat-thinking").forEach(renderProgress);
+    if (PARAM_FORMS[opAction.value]) {
+      const values = [...opParams.querySelectorAll("[data-k]")].map((el) => el.value);
+      opParams.innerHTML = PARAM_FORMS[opAction.value]();
+      opParams.querySelectorAll("[data-k]").forEach((el, i) => { el.value = values[i]; });
+    }
     chatLog.querySelectorAll(".chat-action").forEach((btn) => {
       btn.title = chatLabel(btn.dataset.action);
       btn.setAttribute("aria-label", btn.title);
@@ -2173,7 +2182,7 @@
         body: JSON.stringify({ topic, sheet: state.sheet, lang: currentLang() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal membuat slide");
+      if (!res.ok) throw new Error(data.error || t("workspace.err.slide"));
       openDeck(data.deck);
     } catch (err) {
       slideResult.textContent = t("workspace.chat.errorPrefix") + ": " + err.message;
@@ -2343,7 +2352,7 @@
 
     try {
       const res = await fetch(`/api/files/${f.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Gagal menghapus file");
+      if (!res.ok) throw new Error(t("workspace.err.delete"));
     } catch (err) {
       setWsStatus(err.message, true);
       return;
@@ -2493,7 +2502,7 @@
         body: JSON.stringify({ url }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Gagal memproses link");
+      if (!res.ok) throw new Error(data.error || t("workspace.err.link"));
       if (data.duplicate) {
         setWsUrlStatus("", false);
         askOpenExisting(data);
@@ -2539,7 +2548,7 @@
         form.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: form });
         data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Upload gagal");
+        if (!res.ok) throw new Error(data.error || t("workspace.err.upload"));
       }
       if (data.duplicate) {
         setWsStatus("", false);
