@@ -920,3 +920,18 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 .feedback-form .dropzone input[type="file"] { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
 .dropzone:hover, .dropzone:focus-within, .feedback-form .dropzone.is-over { border-color: var(--text); }
 .feedback-form .dropzone.is-over { transform: scale(1.01); }
+
+/* ---------- Perbaikan khusus HP (desktop & tablet tidak terpengaruh) ---------- */
+@media (max-width: 639.98px) {
+  .navbar { padding: 10px 12px; row-gap: 8px; }
+  .navbar-nav { display: flex; flex-wrap: nowrap; box-sizing: border-box; width: 100%; max-width: 100%; margin: 0; gap: 2px; padding: 4px; }
+  .navbar-nav .nav-link { flex: 1 1 auto; min-width: 0; padding: 8px 4px; font-size: 12px; text-align: center; white-space: nowrap; }
+  .navbar-tools { gap: 6px; margin-left: auto; }
+  .navbar .nav-login { text-decoration: none; border: 1px solid var(--grid-line); border-radius: 6px; }
+  .feedback-form .dropzone { min-height: 0; padding: 20px 12px; }
+}
+@media (max-width: 639.98px) {
+  .settings-badge { flex-basis: 100%; text-align: center; }
+  .feedback-form .stars label { color: color-mix(in srgb, var(--text) 30%, transparent); }
+  .feedback-form .stars input:checked ~ label { color: #f5b301; }
+}
