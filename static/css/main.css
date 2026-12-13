@@ -902,3 +902,14 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 .feedback-previews div { position: relative; }
 .feedback-previews img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; }
 .feedback-previews button { position: absolute; top: 4px; right: 4px; border: 0; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; background: #000a; color: #fff; }
+
+/* Rating bintang: urutan DOM 5..1 dibalik, sehingga "~" menyalakan bintang di kirinya */
+.star-rating { border: 0; margin: 0; padding: 0; font-size: 14px; }
+.star-rating legend { padding: 0; margin-bottom: 6px; }
+.stars { display: flex; flex-direction: row-reverse; justify-content: flex-end; }
+.stars input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.feedback-form .stars label { display: block; padding: 0 4px; font-size: 32px; line-height: 1.2; cursor: pointer; color: var(--grid-line); transition: color .15s, transform .15s; }
+.stars label:hover { transform: scale(1.15); }
+.stars input:checked ~ label, .stars label:hover, .stars label:hover ~ label { color: #f5b301; }
+.stars input:focus-visible + label { outline: 2px solid #f5b301; border-radius: 4px; }
+.sr-star { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
