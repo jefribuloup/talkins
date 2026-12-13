@@ -41,16 +41,21 @@
         <small data-i18n="feedback.images.hint">Maksimal 3 gambar (PNG, JPG, WebP), 5 MB per gambar. Tutup data sensitif.</small>
       </label>
       <div class="feedback-previews" id="feedbackPreviews"></div>
-      <label><span data-i18n="feedback.rating">Penilaian Anda untuk Talkins</span>
-        <select name="rating" required>
-          <option value="" data-i18n="feedback.pick">Pilih...</option>
-          <option value="5" data-i18n="feedback.r5">5 - Sangat baik</option>
-          <option value="4" data-i18n="feedback.r4">4 - Baik</option>
-          <option value="3" data-i18n="feedback.r3">3 - Cukup</option>
-          <option value="2" data-i18n="feedback.r2">2 - Kurang</option>
-          <option value="1" data-i18n="feedback.r1">1 - Buruk</option>
-        </select>
-      </label>
+      <fieldset class="star-rating">
+        <legend data-i18n="feedback.rating">Penilaian Anda untuk Talkins</legend>
+        <div class="stars">
+          <input type="radio" name="rating" id="star5" value="5" required>
+          <label for="star5"><span aria-hidden="true">★</span><span class="sr-star" data-i18n="feedback.r5">5 - Sangat baik</span></label>
+          <input type="radio" name="rating" id="star4" value="4" required>
+          <label for="star4"><span aria-hidden="true">★</span><span class="sr-star" data-i18n="feedback.r4">4 - Baik</span></label>
+          <input type="radio" name="rating" id="star3" value="3" required>
+          <label for="star3"><span aria-hidden="true">★</span><span class="sr-star" data-i18n="feedback.r3">3 - Cukup</span></label>
+          <input type="radio" name="rating" id="star2" value="2" required>
+          <label for="star2"><span aria-hidden="true">★</span><span class="sr-star" data-i18n="feedback.r2">2 - Kurang</span></label>
+          <input type="radio" name="rating" id="star1" value="1" required>
+          <label for="star1"><span aria-hidden="true">★</span><span class="sr-star" data-i18n="feedback.r1">1 - Buruk</span></label>
+        </div>
+      </fieldset>
       <button type="submit" class="btn btn-primary" data-i18n="feedback.send">Kirim</button>
       <p id="feedbackStatus" role="status"></p>
     </form>
