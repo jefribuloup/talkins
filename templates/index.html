@@ -1,105 +1,72 @@
-{% extends "base.html" %}
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="max-upload-mb" content="{{ max_upload_mb }}">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<title>Talkins — ngobrol dengan file Excel-mu</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
 
-{% block title_key %}meta.title{% endblock %}
-{% block title %}Lontaras | Software dan AI buatan Makassar{% endblock %}
+{% include "partials/navbar.html" %}
 
-{% block content %}
-<section class="hero">
-  <div class="blob blob--sage" aria-hidden="true"></div>
-  <div class="blob blob--blush" aria-hidden="true"></div>
-  <div class="blob blob--gold" aria-hidden="true"></div>
-  <p class="eyebrow mono" data-i18n="hero.eyebrow">Makassar &middot; Sejak 2026</p>
-  <h1 class="hero-title" data-i18n-html="hero.title">
-    Kerjaan kantor yang berulang-ulang, <em>kami bantu rapikan</em> lewat software.
-  </h1>
-  <div class="hero-foot">
-    <p class="lead" data-i18n="hero.lead">
-      [Nama PT] membuat aplikasi web, software desktop, dan sistem AI untuk kampus,
-      lembaga sertifikasi, dan usaha di Indonesia. Semuanya dimulai dari masalah
-      yang Anda hadapi sehari-hari.
+<main class="hero">
+  <div class="hero-copy">
+    <h1 data-i18n="index.hero.title" data-i18n-html>Ajak ngobrol<br>file Excel-mu.</h1>
+    <p class="lede" data-i18n="index.hero.lede">
+      Upload satu atau banyak sheet, biar sistem yang rapikan datanya duluan.
+      Tanya apa saja soal isinya, otak-atik angkanya, lihat hasilnya jadi slide —
+      file asli di komputermu tidak pernah tersentuh sama sekali.
     </p>
-    <div class="btn-row">
-      <a class="btn" href="#kontak" data-i18n="hero.cta1">Ceritakan kebutuhan Anda</a>
-      <a class="link" href="#produk" data-i18n="hero.cta2">Lihat yang sedang dikerjakan</a>
+    {% if current_user %}
+    <a href="/dashboard" class="btn btn-primary btn-cta" data-i18n="index.hero.cta">Buka Dashboard</a>
+    {% else %}
+    <a href="/login?mode=register" class="btn btn-primary btn-cta" data-i18n="index.hero.ctaGuest">Daftar Gratis untuk Mulai</a>
+    {% endif %}
+  </div>
+
+  <div class="dropzone hero-visual" id="heroVisual">
+    <div class="dropzone-grid"></div>
+    <div class="dropzone-content">
+      <div class="dropzone-plus">▦</div>
+      <p class="dropzone-title" data-i18n="dashboard.dropzone.title">Tarik file .xlsx ke sini</p>
+      <p class="dropzone-sub" data-i18n="dashboard.dropzone.sub">atau klik untuk memilih dari komputer</p>
     </div>
   </div>
-</section>
+</main>
 
-<div class="songket" aria-hidden="true"></div>
-
-<section id="layanan" class="sec">
-  <div class="sec-head">
-    <span class="mono" data-i18n="svc.label">Layanan</span>
-    <h2 data-i18n="svc.title">Yang bisa saya kerjakan</h2>
+<section class="strip" id="cara-kerja">
+  <div class="strip-row">
+    <span class="strip-index" data-i18n="index.feature1.label">Sheet apa saja</span>
+    <p data-i18n="index.feature1.text">Single sheet atau puluhan sheet sekaligus. Semua baris dan kolom ditampilkan apa adanya seperti di Excel, tanpa ada yang dijadikan header.</p>
   </div>
-  <ul class="list">
-    <li class="row">
-      <span class="num">01</span>
-      <h3 data-i18n="svc1.t">Aplikasi web dan desktop</h3>
-      <p data-i18n="svc1.d">Website, sistem informasi, dan aplikasi desktop yang dirancang seiring kebutuhan dan perkembangan.</p>
-    </li>
-    <li class="row">
-      <span class="num">02</span>
-      <h3 data-i18n="svc2.t">Agen AI</h3>
-      <p data-i18n="svc2.d">Asisten berbasis AI yang membantu menjawab pertanyaan dan mengerjakan tugas berulang secara otomatis.</p>
-    </li>
-    <li class="row">
-      <span class="num">03</span>
-      <h3 data-i18n="svc3.t">Aplikasi enterprise</h3>
-      <p data-i18n="svc3.d">Sistem untuk operasional perusahaan dan lembaga, seperti pencatatan, persetujuan, dan pelaporan yang selama ini masih manual.</p>
-    </li>
-    <li class="row">
-      <span class="num">04</span>
-      <h3 data-i18n="svc4.t">Aplikasi akademik</h3>
-      <p data-i18n="svc4.d">Aplikasi pendukung kegiatan pendidikan, seperti pengelolaan data mahasiswa, pembelajaran, dan administrasi.</p>
-    </li>
-  </ul>
-</section>
-
-<section id="produk" class="sec ink">
-  <div class="sec-head">
-    <span class="mono" data-i18n="prod.label">Produk</span>
-    <h2 data-i18n="prod.title">Yang sedang dikerjakan</h2>
+  <div class="strip-row">
+    <span class="strip-index" data-i18n="index.feature2.label">Salinan kerja, bukan file kamu</span>
+    <p data-i18n="index.feature2.text">Setiap upload dibuatkan salinan di cloud. Yang kamu edit, filter, atau bersihkan adalah salinan itu — file lokalmu tetap seperti semula.</p>
   </div>
-  <div class="prods">
-    <div class="prod">
-      <span class="tag mono" data-i18n="tag.ai">Asisten Data</span>
-      <h3 data-i18n="p1.t">Talkins: ngobrol dengan data Excel Anda</h3>
-      <p data-i18n="p1.d">Unggah file, lalu tanya dengan bahasa sehari-hari. Dapatkan angka, grafik, rekap, hingga slide presentasi, tanpa harus mahir rumus.</p>
-      <p><a class="link" href="https://talkins.lontaras.com" target="_blank" rel="noopener" data-i18n="p1.cta">Coba Talkins</a></p>
-      <span class="status" data-i18n="status.trial">Uji coba gratis</span>
-    </div>
-    <div class="prod">
-      <span class="tag mono" data-i18n="tag.desktop">Aplikasi desktop</span>
-      <h3 data-i18n="p2.t">Pencari dokumen</h3>
-      <p data-i18n="p2.d">Mencari isi dokumen dengan bantuan AI, dan semuanya berjalan di komputer Anda sendiri.</p>
-      <span class="status" data-i18n="status.wip">Dalam pengerjaan</span>
-    </div>
-    <div class="prod">
-      <span class="tag mono" data-i18n="tag.desktop">Aplikasi desktop</span>
-      <h3 data-i18n="p3.t">Pengunci profil browser</h3>
-      <p data-i18n="p3.d">Profil Chrome dilindungi kata sandi, cocok untuk komputer yang dipakai bergantian.</p>
-      <span class="status" data-i18n="status.wip">Dalam pengerjaan</span>
-    </div>
+  <div class="strip-row">
+    <span class="strip-index" data-i18n="index.feature3.label">Ngobrol bebas</span>
+    <p data-i18n="index.feature3.text">Tanya pola, minta ringkasan, minta diubah jadi outline slide — bukan sekadar preview tabel statis.</p>
   </div>
 </section>
+<p class="strip-more"><a href="/cara-kerja" data-i18n="index.more">Lihat cara kerja lengkap →</a></p>
 
-<section id="cara-kerja" class="sec">
-  <div class="sec-head">
-    <span class="mono" data-i18n="how.label">Cara kerja</span>
-    <h2 data-i18n="how.title">Prosesnya sederhana</h2>
-  </div>
-  <ol class="steps">
-    <li data-i18n-html="how.s1"><b>Ngobrol dulu.</b> Anda ceritakan apa yang merepotkan. Saya tanya sampai paham, sebelum menulis kode apa pun.</li>
-    <li data-i18n-html="how.s2"><b>Bikin yang kecil dulu.</b> Versi awal dibuat cepat supaya bisa Anda coba, lalu diperbaiki dari pemakaian nyata.</li>
-    <li data-i18n-html="how.s3"><b>Serahkan dan temani.</b> Sistem berjalan, ada catatan cara pakainya, dan Anda tahu harus menghubungi siapa kalau ada kendala.</li>
-  </ol>
-</section>
+{% include "partials/footer.html" %}
 
-<section id="kontak" class="sec contact">
-  <span class="mono" data-i18n="contact.label">Kontak</span>
-  <h2 data-i18n="contact.title">Ingin memudahkan pekerjaan Anda?</h2>
-  <a class="mail" href="mailto:halo@lontaras.com">halo@lontaras.com</a>
-  <p class="lead" data-i18n="contact.lead">Tulis saja apa yang ingin Anda tanyakan, konsultasikan atau apapun seputar perusahaan Anda</p>
-</section>
-{% endblock %}
+<script src="/static/js/http.js"></script>
+<script src="/static/js/preloader.js"></script>
+<script src="/static/js/theme.js"></script>
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/router.js"></script>
+<script>
+  document.getElementById("heroVisual").addEventListener("click", () => {
+    if (window.MejaRouter) window.MejaRouter.go("/dashboard");
+    else window.location.href = "/dashboard";
+  });
+</script>
+</body>
+</html>
