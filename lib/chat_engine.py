@@ -17,6 +17,7 @@ import pandas as pd
 from lib import db
 from lib import guard
 from lib.excel_engine import records_to_df, _get_columns
+from lib import cell_formula, chat_actions
 from lib.data_readme import build_readme
 from lib.query_engine import DataQuery, QueryError, extract_sql
 
@@ -37,7 +38,7 @@ SYSTEM_PROMPT = (
     "Kamu diberi README data (kolom, tipe, rentang, contoh baris) dan skema tabel SQL. Seluruh baris "
     "data bisa dihitung lewat query SQL yang dijalankan server. Jawab pertanyaan user secara mendalam: "
     "sebutkan angka penting, bandingkan, dan jelaskan artinya, dengan bahasa yang sama dengan user. "
-    "Jika user minta ubah data, jelaskan bahwa perubahan dilakukan lewat fitur manipulasi di UI.\\n\\n"
+    "Permintaan mengubah data ditangani lewat PERINTAH EDIT di bawah.\\n\\n"
     "CARA MENGAMBIL DATA:\\n"
     "- Kalau jawaban butuh angka, daftar, peringkat, pencarian, atau perbandingan, balas HANYA dengan satu "
     "blok ```sql berisi satu SELECT (dialek DuckDB), tanpa teks lain. Server akan membalas HASIL QUERY.\\n"
@@ -435,6 +436,52 @@ def _wanted_sql(answer):
     return None
 
 
+_EDIT_BLOCK = re.compile(r"```edit\s*(\{.*\})\s*```", re.S)
+
+
+def _edit_rules():
+    functions = ", ".join(sorted(set(cell_formula._FUNCS) | set(cell_formula._LAZY)))
+    return (
+        "\n\nPERINTAH EDIT:\n"
+        "Kalau user meminta data DIUBAH atau kolom baru dibuat (bukan sekadar bertanya), balas HANYA dengan:\n"
+        '```edit\n{"sheet": "nama sheet", "edits": [{"formula": "=UPPER(B{row})", "column": "B"}]}\n```\n'
+        "- {row} ditulis apa adanya; server menggantinya dengan nomor baris. Huruf kolom ada di README [..].\n"
+        '- Mengubah kolom: isi "column". Hitungan baru: "column": null dan isi "header" sebagai judul kolom.\n'
+        "- Beberapa kolom = beberapa item di edits (maksimal 10).\n"
+        f"- Fungsi yang tersedia HANYA: {functions}. Operator: + - * / ^ & = <> < > <= >=.\n"
+        "- Kalau permintaan tidak bisa dilakukan dengan fungsi itu (termasuk hapus baris, urutkan, filter, "
+        "format warna) atau tidak cocok dengan tipe kolom, JANGAN buat blok edit; jelaskan singkat. Kalau hanya "
+        "sebagian yang bisa, kerjakan yang bisa.\n"
+        "- Perubahan belum diterapkan sampai user menekan tombol Terapkan."
+    )
+
+
+def _wanted_edit(answer):
+    """Perintah edit (dict) dari balasan LLM, atau None. JSON rusak -> ValueError."""
+    found = _EDIT_BLOCK.search(answer)
+    if not found:
+        return None
+    try:
+        return json.loads(found.group(1))
+    except json.JSONDecodeError:
+        raise ValueError("JSON perintah edit tidak valid.")
+
+
+def _preview_text(preview, lang):
+    en = lang == "en"
+    lines = [f"**{'Change preview' if en else 'Pratinjau perubahan'}** (sheet {preview['sheet']})"]
+    for e in preview["edits"]:
+        kind = ("new column" if en else "kolom baru") if e["new"] else ("column" if en else "kolom")
+        count = f"{e['changed']} {'rows' if en else 'baris'}"
+        if e["errors"]:
+            count += f", {e['errors']} {'errors' if en else 'galat'}"
+        lines.append(f"\n**{kind.capitalize()} {e['column']} ({e['title']})**: `{e['formula']}`, {count}")
+        for x in e["samples"][:3]:
+            lines.append(f"- {'Row' if en else 'Baris'} {x['row']}: {x['before'] or '-'} → {x['after'] or '-'}")
+    lines.append("\n_" + ("Not applied yet." if en else "Belum diterapkan.") + "_")
+    return "\n".join(lines)
+
+
 def _result_text(result):
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
@@ -460,6 +507,7 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
     with DataQuery(sheets) as dq:
         system = (
             SYSTEM_PROMPT + _language_hint(lang)
+            + _edit_rules()
             + "\n\nREADME DATA:\n" + readme
             + "\n\nSKEMA SQL:\n" + dq.schema_text()
         )
@@ -468,17 +516,27 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
         for step in range(MAX_QUERIES + 1):
             # panggilan lanjutan dicatat sebagai chat_query (0 kredit): 1 pertanyaan = 1 kredit
             answer, provider = _call_llm(system, turns, prompt, kind="chat" if step == 0 else "chat_query")
-            sql = _wanted_sql(answer)
-            if not sql:
-                return answer, provider
+            base = 50 + step * 10  # tiap putaran: 10%
+            feedback = None
+            try:
+                command = _wanted_edit(answer)
+                if command is not None:
+                    report(base, "query")
+                    preview = chat_actions.preview(file_id, command)
+                    return _preview_text(preview, lang), provider, command
+            except ValueError as e:
+                feedback = f"EDIT DITOLAK: {e}\nPerbaiki perintahnya, atau jelaskan ke user kenapa tidak bisa."
+            sql = None if feedback else _wanted_sql(answer)
+            if not sql and not feedback:
+                return answer, provider, None
             if step == MAX_QUERIES:
                 break
-            base = 50 + step * 10  # tiap putaran query: 10%
-            report(base, "query")
-            try:
-                feedback = _result_text(dq.run(sql))
-            except QueryError as e:
-                feedback = f"QUERY GAGAL: {e}\nPerbaiki SQL-nya."
+            if sql:
+                report(base, "query")
+                try:
+                    feedback = _result_text(dq.run(sql))
+                except QueryError as e:
+                    feedback = f"QUERY GAGAL: {e}\nPerbaiki SQL-nya."
             if step == MAX_QUERIES - 1 or time.time() - started > QUERY_BUDGET_SECONDS:
                 feedback += "\n\nJANGAN meminta query lagi. Berikan jawaban akhir dari hasil yang sudah ada."
             turns += [{"role": "user", "content": prompt}, {"role": "assistant", "content": answer}]
@@ -489,7 +547,7 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
         "en": "I couldn't finish calculating that. Please narrow the question (for example, name the column).",
         "id": "Perhitungannya belum selesai. Coba persempit pertanyaannya, misalnya sebutkan kolomnya.",
     }
-    return fallback.get(lang, fallback["id"]), provider
+    return fallback.get(lang, fallback["id"]), provider, None
 
 
 def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=False):
@@ -515,7 +573,7 @@ def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=Fa
     try:
         sheet_names = db.list_sheet_names(file_id)
         relevant_sheets = _select_relevant_sheets(file_id, message, history, sheet_names)
-        answer, provider_used = _answer_with_data(
+        answer, provider_used, command = _answer_with_data(
             file_id, message, history, sheet_names, relevant_sheets, lang, report
         )
     finally:
@@ -534,6 +592,8 @@ def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=Fa
     out = {"answer": answer, "provider": provider_used, "sheets_used": relevant_sheets}
     if off_topic:
         out["off_topic"] = True
+    elif command:
+        out["action"] = command  # dikirim balik ke server saat user menekan Terapkan
     report(100, "done")
     return out
 
