@@ -1,37 +1,60 @@
-(function () {
-  var form = document.getElementById("feedbackForm");
-  if (!form) return;
-  var status = document.getElementById("feedbackStatus");
-  var button = form.querySelector("button");
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<title data-i18n="feedback.pagetitle">Kirim Masukan — Talkins</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
 
-  // data-i18n membuat pesan ikut berganti saat tombol bahasa ditekan
-  function show(key) {
-    status.setAttribute("data-i18n", key);
-    status.textContent = window.MejaDataI18n.t(key);
-  }
+{% include "partials/navbar.html" %}
 
-  form.addEventListener("submit", async function (e) {
-    e.preventDefault();
-    button.disabled = true;
-    show("feedback.sending");
-    try {
-      var body = Object.fromEntries(new FormData(form));
-      body.token = form.dataset.token;
-      var res = await fetch("/api/feedback", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        show([400, 403, 429].includes(res.status) ? "feedback.err." + res.status : "feedback.err");
-        return;
-      }
-      form.reset();
-      show("feedback.ok");
-    } catch (err) {
-      show("feedback.err");
-    } finally {
-      button.disabled = false;
-    }
-  });
-})();
+<main class="settings">
+  <div class="settings-head">
+    <h1 data-i18n="feedback.title">Kirim Masukan</h1>
+    <p class="lede" data-i18n="feedback.lede">Temukan bug atau butuh fitur? Ceritakan di sini. Jangan tulis data pribadi atau rahasia.</p>
+  </div>
+
+  <section class="settings-card">
+    <form class="feedback-form" id="feedbackForm" data-token="{{ feedback_token }}">
+      <label><span data-i18n="feedback.kind">Jenis masukan</span>
+        <select name="kind" required>
+          <option value="bug" data-i18n="feedback.kind.bug">Bug / error</option>
+          <option value="fitur" data-i18n="feedback.kind.feature">Permintaan fitur</option>
+          <option value="keamanan" data-i18n="feedback.kind.security">Celah keamanan</option>
+          <option value="lainnya" data-i18n="feedback.kind.other">Lainnya</option>
+        </select>
+      </label>
+      <label><span data-i18n="feedback.message">Apa yang terjadi atau dibutuhkan?</span>
+        <textarea name="message" rows="5" minlength="10" maxlength="4000" required></textarea>
+      </label>
+      <label><span data-i18n="feedback.steps">Langkah sebelum masalah muncul (opsional)</span>
+        <textarea name="steps" rows="3" maxlength="2000"></textarea>
+      </label>
+      <label><span data-i18n="feedback.rating">Penilaian Anda untuk Talkins</span>
+        <select name="rating" required>
+          <option value="" data-i18n="feedback.pick">Pilih...</option>
+          <option value="5" data-i18n="feedback.r5">5 - Sangat baik</option>
+          <option value="4" data-i18n="feedback.r4">4 - Baik</option>
+          <option value="3" data-i18n="feedback.r3">3 - Cukup</option>
+          <option value="2" data-i18n="feedback.r2">2 - Kurang</option>
+          <option value="1" data-i18n="feedback.r1">1 - Buruk</option>
+        </select>
+      </label>
+      <button type="submit" class="btn btn-primary" data-i18n="feedback.send">Kirim</button>
+      <p id="feedbackStatus" role="status"></p>
+    </form>
+  </section>
+</main>
+
+{% include "partials/footer.html" %}
+
+<script src="/static/js/theme.js"></script>
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/router.js"></script>
+<script src="/static/js/feedback.js"></script>
+</body>
+</html>
