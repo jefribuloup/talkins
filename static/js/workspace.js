@@ -43,7 +43,27 @@
     return text;
   }
 
+  // Blok ```chart {json} ``` dari server digambar sebagai SVG (pakai grafik yang sudah ada).
+  function renderChatChart(json) {
+    try {
+      const c = JSON.parse(json);
+      const items = c.items.map((x, i) => ({ label: String(x.label), value: Number(x.value), color: PALETTE[i % PALETTE.length] }));
+      if (!items.length || items.some((x) => !Number.isFinite(x.value))) return "";
+      const svg = c.type === "donut" ? pieChart("chat", items)
+        : c.type === "line" ? lineChart(items.map((x) => ({ label: x.label, values: [x.value] })), [String(c.title)])
+        : columnChart("chat", items);
+      return `<div class="chat-chart">${svg}</div>`;
+    } catch (_) {
+      return "";
+    }
+  }
+
   function renderMarkdown(raw) {
+    // split dengan grup tangkap: indeks ganjil = isi blok chart
+    const parts = String(raw || "").split(/```chart\s*(\{.*?\})\s*```/s);
+    if (parts.length > 1) {
+      return parts.map((p, i) => (i % 2 ? renderChatChart(p) : p.trim() ? renderMarkdown(p) : "")).join("");
+    }
     const lines = escapeHtml(raw || "").split("\n");
     const html = [];
     let paraBuf = [];
