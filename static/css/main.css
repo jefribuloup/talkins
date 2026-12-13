@@ -913,3 +913,10 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 .stars input:checked ~ label, .stars label:hover, .stars label:hover ~ label { color: #f5b301; }
 .stars input:focus-visible + label { outline: 2px solid #f5b301; border-radius: 4px; }
 .sr-star { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Area seret & lepas gambar */
+.drop-field { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.feedback-form .dropzone { position: relative; align-items: center; text-align: center; padding: 24px 16px; border: 2px dashed var(--grid-line); border-radius: 8px; background: var(--panel-raised); cursor: pointer; transition: border-color .15s, transform .15s; }
+.feedback-form .dropzone input[type="file"] { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
+.dropzone:hover, .dropzone:focus-within, .feedback-form .dropzone.is-over { border-color: var(--text); }
+.feedback-form .dropzone.is-over { transform: scale(1.01); }
