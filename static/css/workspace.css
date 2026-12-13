@@ -994,3 +994,6 @@ body.deck-open { overflow: hidden; }
     height: 40px;
   }
 }
+
+/* Grafik di dalam balasan chat */
+.chat-chart { width: min(420px, 70vw); max-width: 100%; margin: 8px 0 2px; }
