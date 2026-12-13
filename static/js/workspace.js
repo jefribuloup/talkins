@@ -1741,7 +1741,8 @@
     rows.forEach((r) => {
       const isUser = r.role === "user";
       const el = appendMessage(isUser ? "user" : "assistant", r.content);
-      if (isUser) addChatActions(el, r.content);
+      if (isUser) addChatActions(el, r.content, r.created_at);
+      else addAnswerTime(el, r.created_at);
     });
     chatLog.scrollTop = chatLog.scrollHeight;
   }
@@ -1771,6 +1772,45 @@
     '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
     '<path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg>';
   let chatBusy = false;
+
+  // ----- Waktu relatif ("5 menit yang lalu") -----
+  function relativeTime(date) {
+    const seconds = Math.max(0, Math.round((Date.now() - date.getTime()) / 1000));
+    const en = chatLang() === "en";
+    if (seconds < 60) return en ? "just now" : "baru saja";
+    const units = [["year", 31536000], ["month", 2592000], ["week", 604800], ["day", 86400], ["hour", 3600], ["minute", 60]];
+    const [unit, size] = units.find((u) => seconds >= u[1]);
+    return new Intl.RelativeTimeFormat(en ? "en" : "id", { numeric: "always" }).format(-Math.floor(seconds / size), unit);
+  }
+
+  function renderChatTime(el) {
+    const date = new Date(el.dataset.time);
+    el.textContent = relativeTime(date);
+    // arahkan kursor untuk melihat tanggal & jam lengkap
+    el.title = date.toLocaleString(chatLang() === "en" ? "en-GB" : "id-ID", { dateStyle: "long", timeStyle: "short" });
+  }
+
+  function chatTimeElement(value, className) {
+    const el = document.createElement(className ? "div" : "span");
+    el.className = className ? className + " chat-time" : "chat-time";
+    el.dataset.time = new Date(value || Date.now()).toISOString();
+    renderChatTime(el);
+    return el;
+  }
+
+  // Waktu di bawah bubble jawaban (ikut terhapus saat jawaban dikirim ulang).
+  function addAnswerTime(bubble, value) {
+    let anchor = bubble;
+    const next = bubble.nextElementSibling;
+    if (next && next.classList.contains("chat-msg-meta")) anchor = next;
+    anchor.after(chatTimeElement(value, "chat-msg-meta"));
+  }
+
+  // Perbarui semua label tiap 30 detik (timer lama dibersihkan kalau script dimuat ulang oleh router).
+  clearInterval(window.__talkinsChatClock);
+  window.__talkinsChatClock = setInterval(() => {
+    chatLog.querySelectorAll(".chat-time").forEach(renderChatTime);
+  }, 30000);
 
   function chatLang() {
     return window.MejaDataI18n && window.MejaDataI18n.getLang() === "en" ? "en" : "id";
@@ -1818,7 +1858,7 @@
   }
 
   // Ikon salin & kirim ulang di bawah bubble PERTANYAAN user.
-  function addChatActions(userBubble, question) {
+  function addChatActions(userBubble, question, createdAt) {
     const bar = document.createElement("div");
     bar.className = "chat-actions";
     bar.style.alignSelf = "flex-end"; // sejajar dengan bubble user (kanan)
@@ -1840,7 +1880,9 @@
     reload.addEventListener("click", () => {
       if (!chatBusy) requestAnswer(question, answerBubbleFor(userBubble), true);
     });
-    bar.append(copy, reload);
+    const time = chatTimeElement(createdAt);
+    time.style.cssText = "align-self:center;margin-right:6px;font-size:11px;color:var(--text-muted)";
+    bar.append(time, copy, reload);
     userBubble.after(bar);
   }
 
@@ -1936,6 +1978,7 @@
         renderSheetsMeta(m);
         bubble.after(m);
       }
+      addAnswerTime(bubble);
     } catch (err) {
       finish();
       const errorText = t("workspace.chat.errorPrefix") + ": " + err.message;
@@ -1974,6 +2017,7 @@
   window.addEventListener("mejadata:langchange", () => {
     chatLog.querySelectorAll(".chat-msg-meta[data-sheets]").forEach(renderSheetsMeta);
     chatLog.querySelectorAll(".chat-thinking").forEach(renderProgress);
+    chatLog.querySelectorAll(".chat-time").forEach(renderChatTime);
     if (PARAM_FORMS[opAction.value]) {
       const values = [...opParams.querySelectorAll("[data-k]")].map((el) => el.value);
       opParams.innerHTML = PARAM_FORMS[opAction.value]();
