@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<title>Atur ulang kata sandi — Talkins</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+
+{% include "partials/navbar.html" %}
+
+<main class="login-wrap">
+  <section class="login-card" id="resetCard" data-mode="{{ mode }}" data-token="{{ token }}" data-csrf="{{ csrf_token }}">
+    {% if mode == "forgot" %}
+      <h1 data-i18n="reset.forgot.title">Lupa kata sandi?</h1>
+      <p class="login-sub" data-i18n="reset.forgot.sub">Masukkan email akunmu. Kami kirim tautan untuk membuat kata sandi baru.</p>
+      <form class="login-form" id="forgotForm" novalidate>
+        <label class="login-field">
+          <span class="login-label">Email</span>
+          <input type="email" name="email" autocomplete="email" maxlength="254" autocapitalize="none" spellcheck="false" required>
+        </label>
+        <button type="submit" class="btn btn-primary login-submit" data-i18n="reset.forgot.submit">Kirim tautan</button>
+      </form>
+    {% elif mode == "reset" %}
+      <h1 data-i18n="reset.new.title">Buat kata sandi baru</h1>
+      <p class="login-sub" data-i18n="reset.new.sub">Minimal 8 karakter.</p>
+      <form class="login-form" id="newPasswordForm" novalidate>
+        <label class="login-field">
+          <span class="login-label" data-i18n="reset.new.password">Kata sandi baru</span>
+          <input type="password" name="password" autocomplete="new-password" maxlength="128" required>
+        </label>
+        <label class="login-field">
+          <span class="login-label" data-i18n="reset.new.confirm">Ulangi kata sandi</span>
+          <input type="password" name="confirm" autocomplete="new-password" maxlength="128" required>
+        </label>
+        <button type="submit" class="btn btn-primary login-submit" data-i18n="reset.new.submit">Simpan kata sandi</button>
+      </form>
+    {% else %}
+      <h1 data-i18n="reset.invalid.title">Tautan tidak berlaku</h1>
+      <p class="login-sub" data-i18n="reset.invalid.sub">Tautan sudah kedaluwarsa atau pernah dipakai. Silakan minta tautan baru.</p>
+      <a class="btn btn-primary login-submit" href="/lupa-password" data-i18n="reset.invalid.again">Minta tautan baru</a>
+    {% endif %}
+
+    <p class="login-error" id="resetError" role="alert" hidden></p>
+    <p class="login-sub" id="resetSent" role="status" data-i18n="reset.sent" hidden>Kalau email itu terdaftar, tautan sudah dikirim. Cek juga folder Spam. Tautan berlaku 30 menit.</p>
+    <a class="login-guest" href="/login" data-i18n="reset.back">Kembali ke halaman masuk</a>
+  </section>
+</main>
+
+{% include "partials/footer.html" %}
+
+<script src="/static/js/http.js"></script>
+<script src="/static/js/preloader.js"></script>
+<script src="/static/js/theme.js"></script>
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/router.js"></script>
+<script>
+  (function () {
+    var card = document.getElementById("resetCard");
+    var errEl = document.getElementById("resetError");
+    var csrf = card.getAttribute("data-csrf");
+    // cadangan bila kunci belum ada di i18n.js
+    var FALLBACK = {
+      email_invalid: "Format email tidak valid.",
+      rate_limited: "Terlalu banyak percobaan. Coba lagi dalam {minutes} menit.",
+      not_configured: "Pengiriman email belum diaktifkan. Hubungi admin.",
+      password_short: "Kata sandi minimal 8 karakter.",
+      password_long: "Kata sandi terlalu panjang (maksimal 128 karakter).",
+      password_mismatch: "Ulangan kata sandi tidak sama.",
+      token_invalid: "Tautan sudah tidak berlaku. Minta tautan baru.",
+      failed: "Terjadi gangguan. Coba lagi sebentar lagi."
+    };
+
+    function lang() { return window.MejaDataI18n ? window.MejaDataI18n.getLang() : "id"; }
+
+    function showError(code, minutes) {
+      if (!FALLBACK[code]) code = "failed";
+      var key = "reset.error." + code;
+      var text = window.MejaDataI18n ? window.MejaDataI18n.t(key) : key;
+      errEl.textContent = (text === key ? FALLBACK[code] : text).replace("{minutes}", minutes || 1);
+      errEl.hidden = false;
+    }
+
+    function bind(form, url, payload, onDone) {
+      if (!form) return;
+      form.addEventListener("submit", function (e) {
+        e.preventDefault();
+        errEl.hidden = true;
+        var btn = form.querySelector("button");
+        btn.disabled = true;
+        var data = payload();
+        new FormData(form).forEach(function (v, k) { data[k] = v; });
+        fetch(url, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: JSON.stringify(data)
+        })
+          .then(function (res) { return res.json(); })
+          .then(function (body) {
+            btn.disabled = false;
+            if (body.ok) onDone(body, form);
+            else showError(body.error, body.minutes);
+          })
+          .catch(function () {
+            btn.disabled = false;
+            showError("failed");
+          });
+      });
+    }
+
+    bind(document.getElementById("forgotForm"), "/auth/forgot",
+      function () { return { lang: lang() }; },
+      function (body, form) {
+        form.hidden = true;
+        document.getElementById("resetSent").hidden = false;
+      });
+
+    bind(document.getElementById("newPasswordForm"), "/auth/reset",
+      function () { return { token: card.getAttribute("data-token") }; },
+      function (body) { window.location.replace(body.redirect); });
+  })();
+</script>
+</body>
+</html>
