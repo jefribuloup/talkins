@@ -888,3 +888,11 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 
 /* Teks di bawah tombol Google */
 .login-card > .login-google-hint { display: block; margin-top: 12px; line-height: 1.5; }
+
+/* Form masukan */
+.feedback-form { display: flex; flex-direction: column; gap: 14px; }
+.feedback-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.feedback-form select, .feedback-form textarea {
+  box-sizing: border-box; width: 100%; padding: 10px; font: inherit; color: var(--text);
+  background: var(--panel-raised); border: 1px solid var(--grid-line); border-radius: 6px;
+}
