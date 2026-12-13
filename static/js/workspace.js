@@ -1709,7 +1709,10 @@
   });
 
   document.getElementById("btnReset").addEventListener("click", async () => {
-    if (!confirm("Kembalikan salinan kerja ke kondisi awal upload?")) return;
+    const question = chatLang() === "en"
+      ? "Restore the working copy to its original uploaded state?"
+      : "Kembalikan salinan kerja ke kondisi awal upload?";
+    if (!confirm(question)) return;
     await fetch(api("/reset"), { method: "POST" });
     loadPreview();
   });
@@ -1895,6 +1898,53 @@
     }
   }
 
+  // ----- Tombol Terapkan untuk perintah edit dari chat -----
+  const APPLY_TEXT = {
+    id: { idle: "Terapkan perubahan", busy: "Menerapkan...", done: "✓ Sudah diterapkan" },
+    en: { idle: "Apply changes", busy: "Applying...", done: "✓ Applied" },
+  };
+
+  function renderApply(btn) {
+    btn.textContent = APPLY_TEXT[chatLang()][btn.dataset.state];
+  }
+
+  function addApplyButton(bubble, action) {
+    const box = document.createElement("div");
+    box.className = "chat-msg-meta"; // ikut terhapus saat pertanyaan dikirim ulang
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn btn-primary chat-apply";
+    btn.dataset.state = "idle";
+    renderApply(btn);
+    const note = document.createElement("div");
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      btn.dataset.state = "busy";
+      renderApply(btn);
+      note.textContent = "";
+      try {
+        const res = await fetch(api("/chat/apply"), {
+          method: "POST",
+          noLoader: true,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || t("workspace.err.action"));
+        btn.dataset.state = "done";
+        renderApply(btn);
+        await loadPreview(); // tabel langsung menampilkan data baru
+      } catch (err) {
+        btn.disabled = false;
+        btn.dataset.state = "idle";
+        renderApply(btn);
+        note.textContent = t("workspace.chat.errorPrefix") + ": " + err.message;
+      }
+    });
+    box.append(btn, note);
+    bubble.after(box);
+  }
+
   function renderProgress(bubble) {
     const label = bubble.querySelector(".chat-progress-label");
     if (label) {
@@ -1979,6 +2029,7 @@
         bubble.after(m);
       }
       addAnswerTime(bubble);
+      if (data.action) addApplyButton(bubble, data.action);
     } catch (err) {
       finish();
       const errorText = t("workspace.chat.errorPrefix") + ": " + err.message;
@@ -2018,6 +2069,7 @@
     chatLog.querySelectorAll(".chat-msg-meta[data-sheets]").forEach(renderSheetsMeta);
     chatLog.querySelectorAll(".chat-thinking").forEach(renderProgress);
     chatLog.querySelectorAll(".chat-time").forEach(renderChatTime);
+    chatLog.querySelectorAll(".chat-apply").forEach(renderApply);
     if (PARAM_FORMS[opAction.value]) {
       const values = [...opParams.querySelectorAll("[data-k]")].map((el) => el.value);
       opParams.innerHTML = PARAM_FORMS[opAction.value]();
