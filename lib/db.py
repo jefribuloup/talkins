@@ -902,8 +902,11 @@ def get_chat_history(session_id, file_id, limit=50):
     conn = get_conn()
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     cur.execute(
-        "SELECT role, content, created_at FROM chat_messages "
-        "WHERE session_id=%s AND file_id=%s ORDER BY created_at ASC LIMIT %s",
+        # ambil N pesan TERBARU, lalu urutkan lagi dari lama ke baru
+        "SELECT role, content, created_at FROM ("
+        "  SELECT id, role, content, created_at FROM chat_messages "
+        "  WHERE session_id=%s AND file_id=%s ORDER BY created_at DESC, id DESC LIMIT %s"
+        ") AS latest ORDER BY created_at ASC, id ASC",
         (session_id, file_id, limit),
     )
     rows = cur.fetchall()
