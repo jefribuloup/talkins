@@ -892,7 +892,13 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 /* Form masukan */
 .feedback-form { display: flex; flex-direction: column; gap: 14px; }
 .feedback-form label { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-.feedback-form select, .feedback-form textarea {
+.feedback-form textarea { resize: none; overflow: hidden; }
+.feedback-form select, .feedback-form input[type="file"], .feedback-form textarea {
   box-sizing: border-box; width: 100%; padding: 10px; font: inherit; color: var(--text);
   background: var(--panel-raised); border: 1px solid var(--grid-line); border-radius: 6px;
 }
+.char-count { align-self: flex-end; opacity: .7; }
+.feedback-previews { display: flex; flex-wrap: wrap; gap: 10px; }
+.feedback-previews div { position: relative; }
+.feedback-previews img { width: 96px; height: 96px; object-fit: cover; border-radius: 6px; }
+.feedback-previews button { position: absolute; top: 4px; right: 4px; border: 0; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; background: #000a; color: #fff; }
