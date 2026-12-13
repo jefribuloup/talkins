@@ -30,6 +30,7 @@ GOOGLE_NO_PASSWORD = "!google-oauth"
 # tanpa harus membuka /api/_init-db manual. Kalau tabel belum ada (DB baru), dilewati
 # diam-diam dan init_db() yang membuatnya.
 _SCHEMA_MIGRATIONS = (
+    "CREATE TABLE IF NOT EXISTS feedback_images (id BIGSERIAL PRIMARY KEY, feedback_id BIGINT NOT NULL, data TEXT NOT NULL)",
     "CREATE TABLE IF NOT EXISTS feedback (id BIGSERIAL PRIMARY KEY, user_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL, steps TEXT, rating INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS formula_columns JSONB NOT NULL DEFAULT '{}'",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS formula_cells JSONB NOT NULL DEFAULT '{}'",
