@@ -920,3 +920,25 @@ a.login-tab { display: block; text-align: center; text-decoration: none; }
 .feedback-form .dropzone input[type="file"] { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
 .dropzone:hover, .dropzone:focus-within, .feedback-form .dropzone.is-over { border-color: var(--text); }
 .feedback-form .dropzone.is-over { transform: scale(1.01); }
+
+/* ---------- Cegah halaman melebar di HP ----------
+   Nama file panjang tanpa spasi dulu memaksa halaman selebar ±700px, sehingga browser HP mengecilkan
+   seluruh tampilan (navbar & footer tampak sempit, mirip versi desktop yang diperkecil). */
+body > main { width: 100%; min-width: 0; box-sizing: border-box; }
+.file-row { grid-template-columns: minmax(0, 1fr) auto auto auto; }
+.file-row > div { min-width: 0; }
+.file-row .file-name { overflow-wrap: anywhere; }
+
+@media (max-width: 639.98px) {
+  .dashboard { padding: 24px 14px 40px; }
+  .dashboard .filelist { padding: 28px 0 0; }
+  /* nama file satu baris penuh; status dan tombol di baris bawahnya */
+  .filelist-body .file-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
+  .filelist-body .file-row > div { grid-column: 1 / -1; }
+  .filelist-body .file-row .btn { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+}
+@media (max-width: 400px) {
+  .navbar { padding-left: 10px; padding-right: 10px; }
+  .navbar-nav { max-width: 100%; box-sizing: border-box; gap: 2px; }
+  .nav-link { padding: 7px 8px; text-align: center; font-size: 12.5px; }
+}
