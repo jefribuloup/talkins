@@ -3,6 +3,7 @@
 
   const DICT = {
     id: {
+      "feedback.drop": "Seret gambar ke sini, atau klik untuk memilih",
       "feedback.images": "Tangkapan layar (opsional)",
       "feedback.images.hint": "Maksimal 3 gambar (PNG, JPG, WebP), 5 MB per gambar. Tutup data sensitif.",
       "feedback.err.count": "Maksimal 3 gambar.",
@@ -382,6 +383,7 @@
       "workspace.slide.close": "Tutup",
     },
     en: {
+      "feedback.drop": "Drag images here, or click to choose",
       "feedback.images": "Screenshots (optional)",
       "feedback.images.hint": "Up to 3 images (PNG, JPG, WebP), 5 MB each. Hide sensitive data.",
       "feedback.err.count": "Maximum 3 images.",
