@@ -62,9 +62,8 @@
     });
   }
 
-  input.addEventListener("change", async function () {
-    var files = Array.from(input.files);
-    input.value = "";
+  async function addFiles(files) {
+    if (button.disabled) return; // sedang memproses atau mengirim
     status.textContent = "";
     status.removeAttribute("data-i18n");
     button.disabled = true;
@@ -75,6 +74,30 @@
     }
     button.disabled = false;
     drawPreviews();
+  }
+
+  input.addEventListener("change", function () {
+    var files = Array.from(input.files);
+    input.value = "";
+    addFiles(files);
+  });
+
+  // Seret & lepas. Dipasang di seluruh form agar file yang meleset tidak dibuka browser.
+  var drop = document.getElementById("feedbackDrop");
+  function hasFiles(e) { return Array.from(e.dataTransfer.types).indexOf("Files") !== -1; }
+  form.addEventListener("dragover", function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    drop.classList.toggle("is-over", drop.contains(e.target));
+  });
+  form.addEventListener("dragleave", function (e) {
+    if (!drop.contains(e.relatedTarget)) drop.classList.remove("is-over");
+  });
+  form.addEventListener("drop", function (e) {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    drop.classList.remove("is-over");
+    if (drop.contains(e.target)) addFiles(Array.from(e.dataTransfer.files));
   });
 
   form.addEventListener("submit", async function (e) {
