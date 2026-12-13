@@ -283,6 +283,16 @@
     }, { once: true });
 
     if (!clientId) { btnBox.hidden = true; return; } // Google belum dikonfigurasi: form manual tetap jalan
+
+    // HP/tablet: popup & One Tap Google sering macet di "memproses" (tab popup tidak bisa mengirim
+    // hasil kembali ke halaman ini). Pakai alur pengalihan penuh (/auth/google) yang sudah ada.
+    var isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      window.matchMedia("(pointer: coarse) and (max-width: 1024px)").matches;
+    if (isMobile) {
+      btnBox.hidden = true;
+      fallback.hidden = false;
+      return;
+    }
     if (gid()) { startGoogle(); return; }
     var s = document.createElement("script");
     s.src = "https://accounts.google.com/gsi/client";
