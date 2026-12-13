@@ -249,6 +249,12 @@
     ["Terlalu banyak permintaan. Coba lagi dalam sekitar {1} menit.", "Too many requests. Try again in about {1} minutes."],
     ["Terlalu banyak permintaan. Coba lagi dalam sekitar {1} jam.", "Too many requests. Try again in about {1} hours."],
     ["Fitur AI sedang dinonaktifkan sementara. Rekap, rumus, manipulasi data, dan slide tanpa AI tetap bisa dipakai.", "AI features are temporarily disabled. Summaries, formulas, data tools, and non-AI slides still work."],
+    // edit data lewat chat (lib/chat_actions.py)
+    ["Perintah edit tidak valid.", "Invalid edit command."],
+    ["Perintah edit harus berisi 1 sampai {1} perubahan.", "An edit command must contain 1 to {1} changes."],
+    ["Kolom {1} diubah dua kali dalam satu perintah.", "Column {1} is changed twice in one command."],
+    ["Rumus terlalu berat untuk data sebesar ini. Hindari rumus yang membaca seluruh kolom di tiap baris.", "This formula is too heavy for data this size. Avoid formulas that read a whole column in every row."],
+    ["Semua hasil rumus {1} galat ({2}). Rumus tidak cocok untuk data ini.", "Every result of {1} is an error ({2}). The formula doesn't fit this data."],
   ];
 
   function translateServer(text) {
