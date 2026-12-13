@@ -3,6 +3,10 @@
 
   const DICT = {
     id: {
+      "feedback.images": "Tangkapan layar (opsional)",
+      "feedback.images.hint": "Maksimal 3 gambar (PNG, JPG, WebP), 5 MB per gambar. Tutup data sensitif.",
+      "feedback.err.count": "Maksimal 3 gambar.",
+      "feedback.err.image": "Gambar harus PNG, JPG, atau WebP dan maksimal 5 MB.",
       "nav.feedback": "Masukan",
       "feedback.title": "Kirim Masukan",
       "feedback.pagetitle": "Kirim Masukan — Talkins",
@@ -378,6 +382,10 @@
       "workspace.slide.close": "Tutup",
     },
     en: {
+      "feedback.images": "Screenshots (optional)",
+      "feedback.images.hint": "Up to 3 images (PNG, JPG, WebP), 5 MB each. Hide sensitive data.",
+      "feedback.err.count": "Maximum 3 images.",
+      "feedback.err.image": "Images must be PNG, JPG, or WebP, up to 5 MB.",
       "nav.feedback": "Feedback",
       "feedback.title": "Send Feedback",
       "feedback.pagetitle": "Send Feedback — Talkins",
