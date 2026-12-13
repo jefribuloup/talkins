@@ -21,6 +21,7 @@ from werkzeug.exceptions import HTTPException
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
+from lib import feedback
 from lib import chat_actions
 from lib import db
 from lib import excel_engine
@@ -65,6 +66,7 @@ UPLOAD_LIMIT_MB = 4 if os.environ.get("VERCEL") else MAX_UPLOAD_MB
 
 # Saran rumus untuk sel yang dipilih di tab Rumus: POST /api/formula-suggest
 formula_engine.register_routes(app)
+feedback.register_routes(app)
 
 # Login & daftar via Google OAuth: /login, /auth/google, /auth/google/callback, /auth/logout, /api/me
 auth.register_routes(app)
