@@ -21,6 +21,7 @@ from werkzeug.exceptions import HTTPException
 
 sys.path.append(os.path.join(os.path.dirname(__file__), ".."))
 
+from lib import chat_actions
 from lib import db
 from lib import excel_engine
 from lib import chat_engine
@@ -554,6 +555,23 @@ def _stream_chat(session_id, file_id, message, lang, regenerate):
         mimetype="application/x-ndjson",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+@app.route("/api/files/<file_id>/chat/apply", methods=["POST"])
+def apply_chat_action(file_id):
+    """Terapkan perintah edit dari chat (setelah user menekan Terapkan). Body: {"action": {...}}.
+    Perintah divalidasi ulang di server; hanya working copy yang berubah."""
+    blocked = guard.guard("edit")
+    if blocked:
+        return blocked
+    body = request.get_json(silent=True) or {}
+    try:
+        result = chat_actions.apply(file_id, body.get("action"))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:
+        return _error_response(e, "Aksi pada data belum berhasil dijalankan. Coba lagi atau pilih aksi lain.")
+    return jsonify(result)
 
 
 @app.route("/api/files/<file_id>/chat/history", methods=["GET"])
