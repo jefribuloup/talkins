@@ -22,6 +22,8 @@ Environment variable:
   REQUIRE_LOGIN=0    (opsional, mematikan wajib login; default AKTIF: semua halaman kecuali beranda & /login butuh login)
 """
 import os
+import hashlib
+import logging
 import re
 from datetime import datetime, timezone
 import secrets
@@ -36,6 +38,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from lib import db
 from lib import guard
+from lib import mailer
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -53,7 +56,23 @@ _DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 
 # Halaman/endpoint yang boleh diakses tanpa login saat REQUIRE_LOGIN aktif
-_PUBLIC_PREFIXES = ("/static/", "/auth/", "/login", "/daftar", "/cara-kerja", "/privasi", "/syarat", "/api/me", "/api/admin/usage", "/api/cron/", "/favicon.ico")
+_PUBLIC_PREFIXES = ("/static/", "/lupa-password", "/reset-password", "/auth/", "/login", "/daftar", "/cara-kerja", "/privasi", "/syarat", "/api/me", "/api/admin/usage", "/api/cron/", "/favicon.ico")
+
+
+# ---------- Lupa kata sandi ----------
+RESET_MINUTES = 30
+# batas (per menit, per hari): per IP, dan per alamat email supaya kotak masuk orang tidak dibanjiri
+guard._DEFAULTS.setdefault("auth_forgot", {"ip": (5, 30)})
+guard._DEFAULTS.setdefault("auth_forgot_mail", {"ip": (2, 8)})
+
+
+def _sha256(value):
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def _reset_base_url():
+    # HANYA dari env: header Host bisa dipalsukan untuk mengarahkan tautan reset ke domain penyerang
+    return os.environ.get("APP_BASE_URL", "").strip().rstrip("/")
 
 
 def _client_id():
@@ -419,6 +438,87 @@ def register_routes(app):
             pass
         _login(user, adopt_from=session.get("session_id"), notice="login")
         return jsonify({"ok": True, "redirect": _safe_next(data.get("next"))})
+
+    def _reset_page(mode, token=""):
+        resp = app.make_response(render_template(
+            "reset.html", mode=mode, token=token, csrf_token=_csrf_token()
+        ))
+        resp.headers["Referrer-Policy"] = "no-referrer"  # token di URL tidak bocor ke situs lain
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
+
+    @app.route("/lupa-password")
+    def forgot_page():
+        return _reset_page("forgot")
+
+    @app.route("/reset-password")
+    def reset_page():
+        token = request.args.get("token", "")[:200]
+        try:
+            valid = bool(token) and bool(db.get_password_reset_user(_sha256(token)))
+        except Exception:
+            valid = False
+        return _reset_page("reset" if valid else "invalid", token if valid else "")
+
+    @app.route("/auth/forgot", methods=["POST"])
+    def auth_forgot():
+        """Balasan selalu sama, ada maupun tidak akunnya (cegah penebakan email terdaftar)."""
+        if not _csrf_ok():
+            return _json_error("csrf", 403)
+        data = request.get_json(silent=True) or {}
+        email = str(data.get("email", "")).strip().lower()
+        if len(email) > 254 or not EMAIL_RE.match(email):
+            return _json_error("email_invalid", 400)
+        blocked = guard.check("auth_forgot", ip=guard.client_ip()) or guard.check(
+            "auth_forgot_mail", ip="mail:" + _sha256(email)[:32]
+        )
+        if blocked:
+            return _json_error("rate_limited", 429, minutes=max(1, round(blocked["retry_after"] / 60)))
+        base = _reset_base_url()
+        if not base or not mailer.is_configured():
+            return _json_error("not_configured", 503)
+
+        try:
+            users = db.find_users_by_email(email)
+            if users:
+                user = users[0]  # akun manual didahulukan
+                token = secrets.token_urlsafe(32)
+                db.create_password_reset(user["id"], _sha256(token), RESET_MINUTES)
+                mailer.send_password_reset(
+                    user["email"],
+                    user.get("name") or user.get("username") or "",
+                    f"{base}/reset-password?token={token}",
+                    RESET_MINUTES,
+                    "en" if data.get("lang") == "en" else "id",
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("Gagal mengirim email reset")
+        return jsonify({"ok": True})
+
+    @app.route("/auth/reset", methods=["POST"])
+    def auth_reset():
+        if not _csrf_ok():
+            return _json_error("csrf", 403)
+        blocked = guard.check("auth_forgot", ip=guard.client_ip())
+        if blocked:
+            return _json_error("rate_limited", 429, minutes=max(1, round(blocked["retry_after"] / 60)))
+        data = request.get_json(silent=True) or {}
+        token = str(data.get("token", ""))[:200]
+        password = str(data.get("password", ""))
+        if len(password) < PASSWORD_MIN:
+            return _json_error("password_short", 400)
+        if len(password) > PASSWORD_MAX:
+            return _json_error("password_long", 400)
+        if password != str(data.get("confirm", "")):
+            return _json_error("password_mismatch", 400)
+        try:
+            done = token and db.reset_password_with_token(_sha256(token), generate_password_hash(password))
+        except Exception:
+            return _json_error("failed", 500)
+        if not done:
+            return _json_error("token_invalid", 400)
+        session.clear()
+        return jsonify({"ok": True, "redirect": "/login?reset=1"})
 
     @app.route("/auth/google")
     def auth_google():
