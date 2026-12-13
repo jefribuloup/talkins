@@ -29,11 +29,18 @@
         </select>
       </label>
       <label><span data-i18n="feedback.message">Apa yang terjadi atau dibutuhkan?</span>
-        <textarea name="message" rows="5" minlength="10" maxlength="4000" required></textarea>
+        <textarea name="message" rows="5" minlength="10" maxlength="2000" required></textarea>
+        <small class="char-count"></small>
       </label>
       <label><span data-i18n="feedback.steps">Langkah sebelum masalah muncul (opsional)</span>
-        <textarea name="steps" rows="3" maxlength="2000"></textarea>
+        <textarea name="steps" rows="3" maxlength="1000"></textarea>
+        <small class="char-count"></small>
       </label>
+      <label><span data-i18n="feedback.images">Tangkapan layar (opsional)</span>
+        <input type="file" id="feedbackImages" accept="image/png,image/jpeg,image/webp" multiple>
+        <small data-i18n="feedback.images.hint">Maksimal 3 gambar (PNG, JPG, WebP), 5 MB per gambar. Tutup data sensitif.</small>
+      </label>
+      <div class="feedback-previews" id="feedbackPreviews"></div>
       <label><span data-i18n="feedback.rating">Penilaian Anda untuk Talkins</span>
         <select name="rating" required>
           <option value="" data-i18n="feedback.pick">Pilih...</option>
