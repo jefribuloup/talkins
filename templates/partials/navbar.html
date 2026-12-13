@@ -25,6 +25,30 @@
     <a href="/dashboard" class="nav-link" data-nav="/dashboard,/workspace" data-i18n="nav.dashboard">Dashboard</a>
     <a href="/masukan" class="nav-link" data-nav="/masukan" data-i18n="nav.feedback">Masukan</a>
     {% endif %}
+
+    <div class="m-account">
+    {% if current_user %}
+      {% set menu_name = current_user.name or current_user.username or current_user.email %}
+      <div class="m-account-head">
+        {% if current_user.picture %}
+        <img class="user-avatar" src="{{ current_user.picture }}" alt="" referrerpolicy="no-referrer" width="30" height="30">
+        {% else %}
+        <span class="user-avatar user-avatar-fallback">{{ (menu_name or '?')[:1]|upper }}</span>
+        {% endif %}
+        <span class="m-account-name">
+          <strong>{{ menu_name }}</strong>
+          {% if current_user.email %}<small>{{ current_user.email }}</small>{% endif %}
+        </span>
+      </div>
+      <a href="/settings" class="nav-link" data-i18n="nav.settings">Pengaturan</a>
+      <form method="post" action="/auth/logout">
+        <button type="submit" class="nav-link user-menu-danger" data-i18n="nav.logout">Keluar</button>
+      </form>
+    {% else %}
+      <a class="nav-link" href="/login" data-i18n="nav.login">Masuk</a>
+      <a class="nav-link" href="/login?mode=register" data-i18n="nav.register">Daftar</a>
+    {% endif %}
+    </div>
   </nav>
 
   <div class="navbar-tools">
@@ -65,6 +89,58 @@
     <button class="toggle-btn" id="themeToggle" type="button" aria-label="Ganti tema">
       <span class="theme-icon" id="themeIcon">☾</span>
     </button>
+    <button class="toggle-btn m-burger" id="menuToggle" type="button" aria-label="Menu utama" aria-expanded="false">☰</button>
   </div>
   <div class="nav-progress" id="navProgress" aria-hidden="true"><span></span></div>
+
+  {# Menu burger HP. Ditaruh di dalam header supaya dimuat sekali dan tidak dibuang router. #}
+  <link rel="stylesheet" href="/static/css/mobile.css">
+  <script src="/static/js/mobile.js" defer></script>
+  <style>
+    .m-burger, .m-account { display: none; }
+    @media (max-width: 900px) {
+      .navbar { flex-wrap: nowrap; }
+      .navbar .navbar-tools { margin-left: auto; }
+      .navbar .navbar-nav { display: none; }
+      .navbar .m-burger { display: inline-flex; align-items: center; justify-content: center; font-size: 18px; }
+      .navbar .user-menu, .navbar .nav-login { display: none; }
+      .navbar.menu-open .navbar-nav {
+        display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+        position: absolute; top: 100%; left: 0; right: 0; width: auto; margin: 0; padding: 8px 12px 12px;
+        max-height: calc(100dvh - 70px); overflow-y: auto; box-sizing: border-box; z-index: 60;
+        background: var(--panel); border: 0; border-bottom: 1px solid var(--grid-line); border-radius: 0;
+        box-shadow: 0 12px 24px rgba(0, 0, 0, 0.28);
+      }
+      .navbar.menu-open .nav-link {
+        display: block; width: 100%; box-sizing: border-box; padding: 12px 14px; text-align: left; font-size: 14px;
+      }
+      .m-account { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--grid-line); }
+      .m-account form { margin: 0; }
+      .m-account button.nav-link { border: 0; background: none; font-family: inherit; cursor: pointer; color: var(--danger); }
+      .m-account-head { display: flex; align-items: center; gap: 10px; padding: 6px 14px; color: var(--text); }
+      .m-account-name { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+      .m-account-name small { color: var(--text-muted); }
+    }
+  </style>
+  <script>
+    (function () {
+      if (window.__talkinsBurger) return;
+      window.__talkinsBurger = true;
+      function setMenu(open) {
+        var nav = document.querySelector("header.navbar");
+        var btn = document.getElementById("menuToggle");
+        if (nav) nav.classList.toggle("menu-open", open);
+        if (btn) btn.setAttribute("aria-expanded", String(open));
+      }
+      document.addEventListener("click", function (e) {
+        var btn = e.target.closest ? e.target.closest("#menuToggle") : null;
+        // ketuk ☰ = buka/tutup; ketuk menu atau di luar menu = tutup
+        setMenu(btn ? btn.getAttribute("aria-expanded") !== "true" : false);
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") setMenu(false);
+      });
+      window.addEventListener("mejadata:pageenter", function () { setMenu(false); });
+    })();
+  </script>
 </header>
