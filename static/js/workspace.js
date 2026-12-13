@@ -43,27 +43,80 @@
     return text;
   }
 
-  // Blok ```chart {json} ``` dari server digambar sebagai SVG (pakai grafik yang sudah ada).
-  function renderChatChart(json) {
+  // ----- Diagram dari chat (blok ```chart berisi data yang sudah dihitung server) -----
+  const CHART_COLORS = ["#4f8ef7", "#f2994a", "#27ae60", "#eb5757", "#9b51e0", "#00b8a9", "#f2c94c", "#8d99ae"];
+
+  function chartNumber(v) {
+    return Number(v).toLocaleString(window.MejaDataI18n && window.MejaDataI18n.getLang() === "en" ? "en-US" : "id-ID");
+  }
+
+  function renderChart(json) {
+    let c;
     try {
-      const c = JSON.parse(json);
-      const items = c.items.map((x, i) => ({ label: String(x.label), value: Number(x.value), color: PALETTE[i % PALETTE.length] }));
-      if (!items.length || items.some((x) => !Number.isFinite(x.value))) return "";
-      const svg = c.type === "donut" ? pieChart("chat", items)
-        : c.type === "line" ? lineChart(items.map((x) => ({ label: x.label, values: [x.value] })), [String(c.title)])
-        : columnChart("chat", items);
-      return `<div class="chat-chart">${svg}</div>`;
-    } catch (_) {
+      c = JSON.parse(json);
+    } catch (e) {
       return "";
     }
+    if (!c || !Array.isArray(c.labels) || !Array.isArray(c.values) || !c.values.length) return "";
+    const labels = c.labels.map(escapeHtml);
+    const values = c.values.map((v) => Number(v) || 0);
+    const color = (i) => CHART_COLORS[i % CHART_COLORS.length];
+    let body = "";
+
+    if (c.type === "donut" || c.type === "pie") {
+      const total = values.reduce((a, b) => a + b, 0) || 1;
+      const radius = c.type === "pie" ? 25 : 38;
+      const width = c.type === "pie" ? 50 : 20;
+      const around = 2 * Math.PI * radius;
+      let start = 0;
+      const arcs = values.map((v, i) => {
+        const length = (v / total) * around;
+        const arc = `<circle cx="50" cy="50" r="${radius}" fill="none" stroke="${color(i)}" stroke-width="${width}" ` +
+          `stroke-dasharray="${length} ${around - length}" stroke-dashoffset="${-start}"/>`;
+        start += length;
+        return arc;
+      }).join("");
+      const legend = values.map((v, i) =>
+        `<div style="display:flex;gap:6px;align-items:center">` +
+        `<span style="width:10px;height:10px;border-radius:2px;flex:none;background:${color(i)}"></span>` +
+        `<span>${labels[i]}: <strong>${chartNumber(v)}</strong> (${chartNumber(Math.round((v / total) * 1000) / 10)}%)</span></div>`
+      ).join("");
+      body = `<svg viewBox="0 0 100 100" role="img" style="display:block;width:100%;max-width:200px;margin:0 auto 8px;transform:rotate(-90deg)">${arcs}</svg>${legend}`;
+    } else if (c.type === "line") {
+      const min = Math.min(...values);
+      const max = Math.max(...values);
+      const x = (i) => (values.length === 1 ? 150 : 4 + (i * 292) / (values.length - 1));
+      const y = (v) => 110 - ((v - min) / (max - min || 1)) * 100;
+      const points = values.map((v, i) => `${x(i)},${y(v)}`).join(" ");
+      const dots = values.map((v, i) =>
+        `<circle cx="${x(i)}" cy="${y(v)}" r="3" fill="${color(0)}"><title>${labels[i]}: ${chartNumber(v)}</title></circle>`
+      ).join("");
+      body = `<div>max ${chartNumber(max)}</div>` +
+        `<svg viewBox="0 0 300 120" role="img" style="display:block;width:100%">` +
+        `<polyline points="${points}" fill="none" stroke="${color(0)}" stroke-width="2"/>${dots}</svg>` +
+        `<div>min ${chartNumber(min)}</div>` +
+        `<div style="display:flex;justify-content:space-between;gap:8px"><span>${labels[0]}</span><span>${labels[labels.length - 1]}</span></div>`;
+    } else {
+      const max = Math.max(...values.map(Math.abs)) || 1;
+      body = values.map((v, i) =>
+        `<div style="margin-bottom:6px"><div style="display:flex;justify-content:space-between;gap:8px">` +
+        `<span>${labels[i]}</span><strong>${chartNumber(v)}</strong></div>` +
+        `<div style="height:8px;border-radius:4px;width:${(Math.abs(v) / max) * 100}%;background:${color(v < 0 ? 3 : 0)}"></div></div>`
+      ).join("");
+    }
+    const title = c.title ? `<div style="font-weight:600;margin-bottom:8px">${escapeHtml(c.title)}</div>` : "";
+    return `<div class="chat-chart" style="min-width:220px;font-size:12px;line-height:1.6">${title}${body}</div>`;
   }
 
   function renderMarkdown(raw) {
-    // split dengan grup tangkap: indeks ganjil = isi blok chart
-    const parts = String(raw || "").split(/```chart\s*(\{.*?\})\s*```/s);
-    if (parts.length > 1) {
-      return parts.map((p, i) => (i % 2 ? renderChatChart(p) : p.trim() ? renderMarkdown(p) : "")).join("");
-    }
+    // split dengan grup tangkap: indeks ganjil = JSON diagram, genap = teks biasa
+    return String(raw || "")
+      .split(/```chart\s*([\s\S]*?)```/)
+      .map((part, i) => (i % 2 ? renderChart(part) : renderText(part)))
+      .join("");
+  }
+
+  function renderText(raw) {
     const lines = escapeHtml(raw || "").split("\n");
     const html = [];
     let paraBuf = [];
