@@ -43,6 +43,7 @@ _DEFAULTS = {
     "heavy": {"user": (30, 0), "ip": (120, 0)},          # rekap, ekspor slide/pptx, unduh salinan
     "edit": {"user": (120, 0), "ip": (400, 0)},          # isi sel, manipulasi data, reset (tulis ulang data sheet)
     "feedback": {"user": (3, 20), "ip": (20, 200)},
+    "feedback_admin": {"user": (5, 20), "ip": (10, 50)},
     "auth_register": {"ip": (10, 200)},
     "auth_login": {"ip": (20, 500)},
 }
