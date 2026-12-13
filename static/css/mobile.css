@@ -1,0 +1,56 @@
+/* Tata letak HP ala aplikasi. Elemen tambahannya dibuat oleh static/js/mobile.js. */
+
+.m-burger, .m-actions-toggle, .m-tabbar { display: none; }
+html[lang="en"] .m-id, html:not([lang="en"]) .m-en { display: none; }
+
+@media (max-width: 900px) {
+  /* ---------- Navbar: satu baris, menu di balik ☰ ---------- */
+  .navbar { flex-wrap: nowrap; padding: 8px 12px; gap: 8px; }
+  .m-burger { display: inline-flex; align-items: center; justify-content: center; min-width: 40px; min-height: 40px; font-size: 18px; }
+  .navbar .navbar-nav { display: none; }
+  .navbar.menu-open .navbar-nav {
+    display: flex; flex-direction: column; align-items: stretch;
+    position: absolute; top: 100%; left: 0; right: 0; width: auto;
+    margin: 0; padding: 8px 12px 12px; gap: 4px; border-radius: 0;
+    background: var(--panel); border: 0; border-bottom: 1px solid var(--grid-line);
+    box-shadow: 0 12px 24px rgba(0, 0, 0, 0.28); z-index: 60;
+  }
+  .navbar.menu-open .nav-link { padding: 12px 14px; text-align: left; }
+  .navbar .navbar-tools { margin-left: auto; }
+
+  /* ---------- Workspace: setinggi layar, satu panel sekaligus ---------- */
+  body.m-ws { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 0; overflow: hidden; }
+  body.m-ws .site-footer { display: none; }
+  body.m-ws .navbar { flex: none; }
+  body.m-ws .ws-main { flex: 1 1 0; min-height: 0; height: auto; overflow: hidden; }
+  body.m-ws .ws-main .panel { flex: 1 1 0; height: auto; min-height: 0; max-height: none; border: 0; }
+  body.m-ws:not(.m-chat) .panel-chat,
+  body.m-ws.m-chat .panel-data { display: none; }
+  body.m-ws.m-chat .ws-actions { display: none; }
+
+  /* Tombol aksi file digabung dalam satu menu */
+  body.m-ws .ws-actions { display: block; position: relative; padding: 6px 12px; }
+  body.m-ws .m-actions-toggle { display: block; width: 100%; min-height: 40px; }
+  body.m-ws .ws-actions > .btn:not(.m-actions-toggle) { display: none; }
+  body.m-ws .ws-actions.open {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  body.m-ws .ws-actions.open > .btn:not(.m-actions-toggle) { display: block; width: 100%; min-height: 42px; box-sizing: border-box; }
+
+  /* Tab bawah Data | Chat */
+  body.m-ws .m-tabbar {
+    display: grid; grid-template-columns: 1fr 1fr; flex: none;
+    background: var(--panel); border-top: 1px solid var(--grid-line);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .m-tab {
+    min-height: 52px; border: 0; border-top: 2px solid transparent; background: transparent;
+    color: var(--text-muted); font: inherit; font-weight: 600; cursor: pointer;
+  }
+  .m-tab[aria-selected="true"] { color: var(--accent); border-top-color: var(--accent); }
+
+  /* Chat: ruang lebih lega */
+  body.m-ws .chat-ai-note { font-size: 10.5px; line-height: 1.4; margin: 0; padding: 4px 12px 6px; }
+  body.m-ws .chat-input-row input { font-size: 16px; min-width: 0; }
+  body.m-ws .chat-msg { max-width: 92%; }
+}
