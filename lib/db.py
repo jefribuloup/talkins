@@ -71,6 +71,8 @@ _SCHEMA_MIGRATIONS = (
     "CREATE TABLE IF NOT EXISTS usage_events (id BIGSERIAL PRIMARY KEY, user_id TEXT, session_id TEXT, kind TEXT NOT NULL, credits INTEGER NOT NULL DEFAULT 0, tokens_in INTEGER, tokens_out INTEGER, model TEXT, provider TEXT, file_id TEXT, ok BOOLEAN NOT NULL DEFAULT true, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     "CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at)",
+    # Token lupa kata sandi (yang disimpan hanya hash-nya)
+    "CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)",
 )
 _schema_ready = False
 
@@ -186,6 +188,7 @@ def init_db():
         );
         CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
+        CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL);
         """
     )
     conn.commit()
@@ -415,6 +418,77 @@ def set_password(user_id, password_hash):
     conn.commit()
     cur.close()
     conn.close()
+
+
+# ---------- Lupa kata sandi ----------
+
+def find_users_by_email(email):
+    """Semua akun dengan email ini (akun manual dan akun Google bisa memakai email yang sama)."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(
+            "SELECT id, username, name, email, provider FROM users WHERE lower(email)=lower(%s) "
+            "ORDER BY (provider = 'manual') DESC NULLS LAST, last_login_at DESC",
+            (email,),
+        )
+        rows = [dict(r) for r in cur.fetchall()]
+        cur.close()
+        return rows
+    finally:
+        conn.close()
+
+
+def create_password_reset(user_id, token_hash, minutes):
+    """Simpan token baru; token lama milik user (dan token kedaluwarsa) dibuang."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM password_resets WHERE user_id=%s OR expires_at < now()", (user_id,))
+        cur.execute(
+            "INSERT INTO password_resets (token_hash, user_id, expires_at) "
+            "VALUES (%s, %s, now() + make_interval(mins => %s))",
+            (token_hash, user_id, minutes),
+        )
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+
+
+def get_password_reset_user(token_hash):
+    """user_id bila token masih berlaku (tanpa memakainya), selain itu None."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT user_id FROM password_resets WHERE token_hash=%s AND expires_at > now()", (token_hash,))
+        row = cur.fetchone()
+        cur.close()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def reset_password_with_token(token_hash, password_hash):
+    """Pakai token (sekali saja) sekaligus ganti kata sandi dalam satu transaksi. Return user_id / None."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "DELETE FROM password_resets WHERE token_hash=%s AND expires_at > now() RETURNING user_id",
+            (token_hash,),
+        )
+        row = cur.fetchone()
+        if row:
+            cur.execute(
+                "UPDATE users SET password_hash=%s, failed_attempts=0, locked_until=NULL WHERE id=%s",
+                (password_hash, row[0]),
+            )
+        conn.commit()
+        cur.close()
+        return row[0] if row else None
+    finally:
+        conn.close()
 
 
 def record_login_failure(user_id, max_attempts, lock_minutes):
