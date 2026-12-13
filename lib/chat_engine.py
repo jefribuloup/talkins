@@ -246,8 +246,7 @@ def _trim_history(history):
     trimmed = history[-MAX_HISTORY_MESSAGES:]
     out = []
     for h in trimmed:
-        # data grafik lama tidak dikirim ulang (hemat token, tidak ditiru LLM)
-        content = _CHART_BLOCK.sub("(grafik sudah ditampilkan)", h["content"])
+        content = h["content"]
         if len(content) > MAX_HISTORY_MSG_CHARS:
             content = content[:MAX_HISTORY_MSG_CHARS] + "…"
         out.append({"role": h["role"], "content": content})
@@ -334,11 +333,7 @@ def _call_gemini(system_prompt, history, user_message):
             time.sleep(1.5)
     resp.raise_for_status()
     data = resp.json()
-    # Gemini bisa memecah jawaban jadi beberapa part: gabungkan semua (lewati part 'thought')
-    parts = data["candidates"][0]["content"]["parts"]
-    text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
-    if not text.strip():
-        raise RuntimeError("Gemini mengembalikan jawaban kosong")
+    text = data["candidates"][0]["content"]["parts"][0]["text"]
     u = data.get("usageMetadata") or {}
     tin = int(u.get("promptTokenCount") or 0)
     tout = int(u.get("candidatesTokenCount") or 0) + int(u.get("thoughtsTokenCount") or 0)
@@ -487,76 +482,66 @@ def _preview_text(preview, lang):
     return "\n".join(lines)
 
 
-# ---------- Grafik: LLM hanya memberi SQL, angkanya selalu dari server ----------
-
+CHART_TYPES = ("donut", "pie", "bar", "line")
+MAX_SLICES = 8      # donut/pie: kategori sisanya digabung jadi "Lainnya"
+MAX_POINTS = 30     # bar/line
 _CHART_BLOCK = re.compile(r"```chart\s*(\{.*?\})\s*```", re.S)
-_CHART_WORDS = re.compile(r"\b(chart|grafik|diagram|donut|doughnut|donat|pie|histogram|visualisasi\w*|visuali[sz]\w*|plot)\b", re.I)
-_CHART_TYPES = {"donut": "donut", "pie": "donut", "bar": "column", "column": "column", "line": "line"}
-MAX_SLICES = {"donut": 8, "column": 12, "line": 60}
 
 CHART_RULES = (
-    "\n\nPERINTAH GRAFIK:\n"
-    "Kalau user meminta grafik/chart/diagram/visualisasi, balas HANYA dengan:\n"
+    "\n\nDIAGRAM/GRAFIK:\n"
+    "Aplikasi BISA menggambar diagram. Kalau user meminta chart/grafik/diagram (donut, pie, batang, garis), "
+    "jangan menjawab dengan teks saja; balas HANYA dengan:\n"
     '```chart\n{"type": "donut", "title": "judul singkat", "sql": "SELECT kategori, COUNT(*) FROM tabel GROUP BY 1 ORDER BY 2 DESC"}\n```\n'
-    "- type: donut, pie, column, bar, atau line.\n"
-    "- sql: satu SELECT dengan TEPAT 2 kolom: label lalu angka.\n"
-    "- Kalau user tidak menyebut kolomnya, pakai topik percakapan terakhir.\n"
-    "- Jangan pernah menulis 'berikut grafiknya' tanpa blok chart, dan jangan menulis angka grafik sendiri."
+    "- type: donut, pie, bar, atau line. SQL wajib mengembalikan 2 kolom: label lalu angka.\n"
+    "- Untuk line, urutkan menurut waktu. Server yang menghitung dan menggambar; jangan tulis angkanya.\n"
+    "- Kalau user tidak menyebut datanya (mis. 'buatkan chart donut'), pakai topik percakapan terakhir.\n"
+    "- Tipe diagram lain belum didukung: katakan terus terang dan tawarkan yang tersedia."
 )
 
 
-def _wanted_chart(answer):
+def _chart_answer(answer, dq, lang):
+    """Balasan berisi blok chart siap gambar (data dari query), atau None. Gagal -> ValueError."""
     found = _CHART_BLOCK.search(answer)
     if not found:
         return None
     try:
-        spec = json.loads(found.group(1), strict=False)
-    except json.JSONDecodeError:
-        raise ValueError("JSON grafik tidak valid.")
-    if not isinstance(spec, dict) or spec.get("type") not in _CHART_TYPES or not isinstance(spec.get("sql"), str):
-        raise ValueError("Grafik butuh type (donut/pie/column/bar/line) dan sql.")
-    return spec
-
-
-def _num(value, lang):
-    text = f"{value:,.2f}".rstrip("0").rstrip(".")
-    return text if lang == "en" else text.translate(str.maketrans(",.", ".,"))
-
-
-def _chart_answer(spec, result, lang):
-    """Susun jawaban final: ringkasan angka + blok chart berisi data hasil query."""
-    en = lang == "en"
-    kind = _CHART_TYPES[spec["type"]]
+        spec = json.loads(found.group(1))
+        kind, sql = str(spec["type"]).lower(), str(spec["sql"])
+    except (json.JSONDecodeError, KeyError, TypeError):
+        raise ValueError('Blok chart harus JSON berisi "type", "title", dan "sql".')
+    if kind not in CHART_TYPES:
+        raise ValueError(f"Tipe chart harus salah satu dari: {', '.join(CHART_TYPES)}.")
+    result = dq.run(sql)
     if len(result["columns"]) != 2 or not result["rows"]:
-        raise ValueError("SQL grafik harus menghasilkan 2 kolom (label, angka) dan minimal 1 baris.")
+        raise ValueError("SQL chart harus mengembalikan tepat 2 kolom (label, angka) dan minimal 1 baris.")
     try:
-        items = [{"label": str(label) or "-", "value": float(value)}
-                 for label, value in result["rows"] if value != ""]
+        points = [(label or "-", round(float(value), 2)) for label, value in result["rows"] if value != ""]
     except ValueError:
-        raise ValueError("Kolom kedua harus berupa angka.")
-    if not items or (kind != "line" and any(x["value"] < 0 for x in items)):
-        raise ValueError("Data kosong atau bernilai negatif, tidak cocok untuk grafik ini.")
+        raise ValueError("Kolom kedua SQL chart harus angka.")
+    if not points:
+        raise ValueError("Tidak ada angka untuk digambar.")
 
-    limit, notes = MAX_SLICES[kind], []
-    if len(items) > limit:
-        if kind == "donut":
-            rest = sum(x["value"] for x in items[limit - 1:])
-            items = items[:limit - 1] + [{"label": "Others" if en else "Lainnya", "value": rest}]
-        else:
-            items = items[:limit]
-            notes.append(f"Only the first {limit} rows are shown." if en else f"Hanya {limit} baris pertama yang ditampilkan.")
-    if result["truncated"]:
-        notes.append("The query result was truncated." if en else "Hasil query terpotong, grafik belum mencakup semua kategori.")
+    other = "Others" if lang == "en" else "Lainnya"
+    note = ""
+    if kind in ("donut", "pie"):
+        if any(v < 0 for _, v in points) or not sum(v for _, v in points):
+            raise ValueError("Donut/pie butuh angka positif. Pakai bar.")
+        if len(points) > MAX_SLICES:
+            if result["truncated"]:
+                raise ValueError("Terlalu banyak kategori untuk donut/pie. Kelompokkan datanya.")
+            rest = round(sum(v for _, v in points[MAX_SLICES - 1:]), 2)
+            points = points[:MAX_SLICES - 1] + [(other, rest)]
+    elif len(points) > MAX_POINTS or result["truncated"]:
+        points = points[:MAX_POINTS]
+        note = f"\n\n_{'Showing the first' if lang == 'en' else 'Ditampilkan'} {MAX_POINTS} data._"
 
-    title = str(spec.get("title") or ("Chart" if en else "Grafik"))[:100]
-    total = sum(x["value"] for x in items)
-    lines = [f"**{title}**"]
-    if kind != "line":
-        for x in items:
-            share = f" ({_num(round(x['value'] / total * 100, 1), lang)}%)" if kind == "donut" and total else ""
-            lines.append(f"- {x['label']}: **{_num(x['value'], lang)}**{share}")
-    block = json.dumps({"type": kind, "title": title, "items": items}, ensure_ascii=False).replace("`", "'")
-    return "\n".join(lines + notes) + f"\n\n```chart\n{block}\n```"
+    data = {
+        "type": kind,
+        "title": str(spec.get("title") or "")[:120],
+        "labels": [str(k)[:60] for k, _ in points],
+        "values": [v for _, v in points],
+    }
+    return "```chart\n" + json.dumps(data, ensure_ascii=False).replace("`", "'") + "\n```" + note
 
 
 def _result_text(result):
@@ -591,7 +576,6 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
         )
         turns, prompt = list(history), message
         report(45, "think")
-        needs_chart = bool(_CHART_WORDS.search(message))
         for step in range(MAX_QUERIES + 1):
             # panggilan lanjutan dicatat sebagai chat_query (0 kredit): 1 pertanyaan = 1 kredit
             answer, provider = _call_llm(system, turns, prompt, kind="chat" if step == 0 else "chat_query")
@@ -605,23 +589,17 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
                     return _preview_text(preview, lang), provider, command
             except ValueError as e:
                 feedback = f"EDIT DITOLAK: {e}\nPerbaiki perintahnya, atau jelaskan ke user kenapa tidak bisa."
-            if not feedback:
+            if feedback is None:
                 try:
-                    spec = _wanted_chart(answer)
-                    if spec is not None:
+                    chart = _chart_answer(answer, dq, lang)
+                    if chart:
                         report(base, "query")
-                        return _chart_answer(spec, dq.run(spec["sql"]), lang), provider, None
+                        return chart, provider, None
                 except ValueError as e:  # termasuk QueryError
-                    feedback = f"GRAFIK GAGAL: {e}\nPerbaiki blok chart-nya."
+                    feedback = f"CHART DITOLAK: {e}\nPerbaiki blok chart-nya, atau jelaskan ke user."
             sql = None if feedback else _wanted_sql(answer)
             if not sql and not feedback:
-                # menjanjikan grafik tanpa blok chart -> minta ulang satu kali
-                if needs_chart and OFF_TOPIC_MARKER not in answer:
-                    needs_chart = False
-                    feedback = ("Balasanmu belum berisi grafik. Kalau user meminta grafik, balas HANYA dengan "
-                                "blok ```chart. Kalau bukan atau tidak bisa, jawab lengkap.")
-                else:
-                    return answer, provider, None
+                return answer, provider, None
             if step == MAX_QUERIES:
                 break
             if sql:
@@ -655,6 +633,11 @@ def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=Fa
     guard.set_file(file_id)
     message = (message or "")[:MAX_USER_MESSAGE_CHARS]
     history = _trim_history(db.get_chat_history(session_id, file_id, limit=20))
+    # data diagram lama tidak perlu dikirim ulang ke AI (dan jangan sampai ditiru formatnya)
+    for item in history:
+        item["content"] = _CHART_BLOCK.sub(
+            lambda m: "[diagram ditampilkan: " + m.group(1)[:300] + "]", item["content"]
+        )
 
     if regenerate:
         for i in range(len(history) - 1, -1, -1):
