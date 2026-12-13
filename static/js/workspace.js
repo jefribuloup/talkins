@@ -1883,7 +1883,9 @@
         } else if (event.type === "result") {
           return event;
         } else {
-          throw new Error(event.error || t("workspace.chat.errorAnswer"));
+          // error dari streaming tidak lewat res.json(), jadi diterjemahkan di sini
+          const msg = window.MejaHttp ? window.MejaHttp.translateServer(event.error) : event.error;
+          throw new Error(msg || t("workspace.chat.errorAnswer"));
         }
       }
       if (done) throw new Error(t("workspace.chat.errorAnswer"));
