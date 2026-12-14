@@ -71,12 +71,14 @@
           <span class="pw-wrap"><input type="password" name="password" autocomplete="current-password" maxlength="128" required><button type="button" class="pw-toggle" data-i18n="login.pw.show">Tampilkan</button></span>
           
         </label>
+        <a class="login-hint" href="/lupa-password" data-no-router data-i18n="login.forgot" style="align-self:flex-end;text-decoration:underline;padding:4px 0">Lupa kata sandi?</a>
         <button type="submit" class="btn btn-primary login-submit" data-i18n="login.submit.login">Masuk</button>
       </form>
 </div>
     {% endif %}
     </div>
 
+    <p class="login-sub" id="resetDone" role="status" data-i18n="reset.done" hidden>Kata sandi berhasil diubah. Silakan masuk.</p>
     <p class="login-error" id="loginError" role="alert" hidden></p>
     <button type="button" class="login-error-link" id="goRegister" data-i18n="login.error.goRegister" hidden>Belum punya akun? Daftar sekarang</button>
 
@@ -112,6 +114,8 @@
   (function () {
     var SHOW_ONE_TAP_POPUP = true; // popup One Tap melayang di pojok kanan atas (selain tombol resmi Google di kartu)
     var params = new URLSearchParams(window.location.search);
+    var resetDone = document.getElementById("resetDone");
+    if (resetDone && params.get("reset") === "1") resetDone.hidden = false;
     var card = document.getElementById("loginCard");
     var errEl = document.getElementById("loginError");
     var goRegister = document.getElementById("goRegister");
