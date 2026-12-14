@@ -100,7 +100,7 @@
         `<polyline points="${points}" fill="none" stroke="${color(0)}" stroke-width="2"/>${dots}</svg>` +
         `<div>min ${chartNumber(min)}</div>` +
         `<div style="display:flex;justify-content:space-between;gap:8px"><span>${labels[0]}</span><span>${labels[labels.length - 1]}</span></div>`;
-    } else if (c.type === "column") {
+    } else if (c.type !== "hbar") { // bar/column: batang tegak
       const top = Math.max(0, ...values);
       const bottom = Math.min(0, ...values);
       const scale = 140 / (top - bottom || 1);
