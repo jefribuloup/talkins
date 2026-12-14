@@ -486,7 +486,7 @@ def _preview_text(preview, lang):
     return "\n".join(lines)
 
 
-CHART_TYPES = ("donut", "pie", "bar", "column", "line")
+CHART_TYPES = ("donut", "pie", "bar", "hbar", "column", "line")
 MAX_SLICES = 8      # donut/pie: kategori sisanya digabung jadi "Lainnya"
 MAX_POINTS = 30     # bar/line
 _CHART_BLOCK = re.compile(r"```chart\s*(\{.*?\})\s*```", re.S)
@@ -496,7 +496,8 @@ _CHART_WORDS = re.compile(
     r"\b(chart|grafik|diagram|donut|doughnut|donat|pie|histogram|plot|visualisasi\w*|visuali[sz]\w*)(?:nya)?\b", re.I)
 _TYPE_WORDS = (
     ("donut", r"donut|doughnut|donat"), ("pie", r"pie|lingkaran"), ("line", r"line|garis|tren|trend"),
-    ("column", r"column|kolom vertikal|histogram|(?:batang )?tegak"), ("bar", r"bar|batang"),
+    ("hbar", r"horizontal|mendatar|menyamping"),
+    ("bar", r"bar|batang|column|histogram|vertikal|vertical|tegak"),
 )
 
 CHART_RULES = (
@@ -504,14 +505,14 @@ CHART_RULES = (
     "Aplikasi BISA menggambar diagram. Kalau user meminta chart/grafik/diagram (donut, pie, batang, kolom, garis), "
     "jangan menjawab dengan teks saja; balas HANYA dengan:\n"
     '```chart\n{"type": "donut", "title": "judul singkat", "sql": "SELECT kategori, COUNT(*) FROM tabel GROUP BY 1 ORDER BY 2 DESC"}\n```\n'
-    "- type: donut, pie, bar (batang mendatar), column (batang tegak), atau line. SQL wajib mengembalikan 2 kolom: label lalu angka.\n"
+    "- type: donut, pie, bar (batang tegak), hbar (batang mendatar, hanya kalau diminta), atau line. SQL wajib mengembalikan 2 kolom: label lalu angka.\n"
     "- Untuk line, urutkan menurut waktu. Server yang menghitung dan menggambar; jangan tulis angkanya.\n"
     "- Kalau user tidak menyebut datanya (mis. 'buatkan chart donut'), pakai topik percakapan terakhir.\n"
     "- Tipe diagram lain belum didukung: katakan terus terang dan tawarkan yang tersedia."
 )
 
 
-def _chart_answer(answer, dq, lang):
+def _chart_answer(answer, dq, lang, message=""):
     """Balasan berisi blok chart siap gambar (data dari query), atau None. Gagal -> ValueError."""
     found = _CHART_REQUEST.search(answer)
     if not found or '"sql"' not in found.group(1) or '"type"' not in found.group(1):
@@ -523,6 +524,7 @@ def _chart_answer(answer, dq, lang):
         raise ValueError('Blok chart harus JSON berisi "type", "title", dan "sql".')
     if kind not in CHART_TYPES:
         raise ValueError(f"Tipe chart harus salah satu dari: {', '.join(CHART_TYPES)}.")
+    kind = _requested_type(message) or kind  # permintaan user menang atas pilihan LLM
     return _chart_from_result(kind, spec.get("title"), dq.run(sql), lang)
 
 
@@ -551,6 +553,11 @@ def _chart_from_result(kind, title, result, lang):
         points = points[:MAX_POINTS]
         note = f"\n\n_{'Showing the first' if lang == 'en' else 'Ditampilkan'} {MAX_POINTS} data._"
 
+    ranges = [re.match(r"^\s*([<>]?)\s*(\d+)\s*(?:[-–]\s*\d+|\+)?\s*$", str(k)) for k, _ in points]
+    if kind in ("bar", "hbar", "column") and all(ranges) and any(re.search(r"[-–+<>]", str(k)) for k, _ in points):
+        order = sorted(range(len(points)), key=lambda i: (int(ranges[i][2]), ranges[i][1] != "<"))
+        points = [points[i] for i in order]
+
     data = {
         "type": kind,
         "title": str(title or "")[:120],
@@ -572,7 +579,7 @@ def _fallback_chart(message, result, lang):
     if not result:
         return None
     wanted = _requested_type(message)
-    for kind in (wanted or "column", "bar"):
+    for kind in (wanted or "bar", "bar"):
         try:
             return _chart_from_result(kind, "", result, lang)
         except ValueError:
@@ -629,7 +636,7 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
                 feedback = f"EDIT DITOLAK: {e}\nPerbaiki perintahnya, atau jelaskan ke user kenapa tidak bisa."
             if feedback is None:
                 try:
-                    chart = _chart_answer(answer, dq, lang)
+                    chart = _chart_answer(answer, dq, lang, message)
                     if chart:
                         report(base, "query")
                         return chart, provider, None
