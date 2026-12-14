@@ -57,6 +57,10 @@
     } catch (e) {
       return "";
     }
+    if (c && Array.isArray(c.items)) { // format lama di riwayat chat
+      c.labels = c.items.map((x) => String(x.label));
+      c.values = c.items.map((x) => x.value);
+    }
     if (!c || !Array.isArray(c.labels) || !Array.isArray(c.values) || !c.values.length) return "";
     const labels = c.labels.map(escapeHtml);
     const values = c.values.map((v) => Number(v) || 0);
@@ -96,6 +100,25 @@
         `<polyline points="${points}" fill="none" stroke="${color(0)}" stroke-width="2"/>${dots}</svg>` +
         `<div>min ${chartNumber(min)}</div>` +
         `<div style="display:flex;justify-content:space-between;gap:8px"><span>${labels[0]}</span><span>${labels[labels.length - 1]}</span></div>`;
+    } else if (c.type === "column") {
+      const top = Math.max(0, ...values);
+      const bottom = Math.min(0, ...values);
+      const scale = 140 / (top - bottom || 1);
+      const slot = 36;
+      const width = Math.max(300, values.length * slot);
+      const bars = values.map((v, i) => {
+        const x = (i * width) / values.length;
+        const w = width / values.length;
+        const h = Math.abs(v) * scale;
+        const y = (top - Math.max(v, 0)) * scale + 16;
+        const full = String(c.labels[i]);
+        const short = escapeHtml(full.length > 6 ? full.slice(0, 5) + "…" : full);
+        return `<g><title>${labels[i]}: ${chartNumber(v)}</title>` +
+          `<rect x="${x + w * 0.15}" y="${y}" width="${w * 0.7}" height="${h}" rx="3" fill="${color(i)}"/>` +
+          (values.length <= 12 ? `<text x="${x + w / 2}" y="${y - 3}" text-anchor="middle" font-size="9" fill="currentColor">${chartNumber(v)}</text>` : "") +
+          `<text x="${x + w / 2}" y="170" text-anchor="middle" font-size="9" fill="currentColor">${short}</text></g>`;
+      }).join("");
+      body = `<div style="overflow-x:auto"><svg viewBox="0 0 ${width} 176" role="img" style="display:block;width:100%;min-width:${width > 300 ? width : 0}px">${bars}</svg></div>`;
     } else {
       const max = Math.max(...values.map(Math.abs)) || 1;
       body = values.map((v, i) =>
