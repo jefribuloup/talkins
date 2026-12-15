@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<title>Admin — Talkins</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/main.css">
+</head>
+<body>
+
+{% include "partials/navbar.html" %}
+
+<main class="settings adm" id="adminRoot" data-endpoint="/api/doktordum/users">
+  {# Gaya khusus halaman ini ada di dalam <main> supaya ikut diganti router saat pindah halaman (tanpa file CSS baru). #}
+  <style>
+    .adm { max-width: 1040px; }
+    .adm-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+    .adm-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .adm-tools label { font-size: 12.5px; color: var(--text-muted); }
+    .adm-select {
+      font-family: var(--font-mono); font-size: 12.5px; color: var(--text); background: var(--panel);
+      border: 1px solid var(--grid-line); border-radius: 6px; padding: 7px 10px; cursor: pointer;
+    }
+    .adm-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(242, 183, 5, 0.18); }
+    .adm-updated { margin: 10px 0 20px; font-size: 12.5px; color: var(--text-muted); }
+
+    .adm-group { margin-bottom: 20px; }
+    .adm-group h2 { margin: 0 0 10px; font-family: var(--font-display); font-size: 16px; color: var(--text); }
+    .adm-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+    .adm-kpi {
+      padding: 16px 18px; box-sizing: border-box; min-width: 0;
+      background: var(--panel-raised); border: 1px solid var(--grid-line); border-radius: 12px;
+    }
+    .adm-kpi-label { display: block; font-size: 12.5px; color: var(--text-muted); }
+    .adm-kpi-value {
+      display: block; margin-top: 6px; font-family: var(--font-display); font-size: 30px; line-height: 1.1;
+      font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums;
+    }
+    .adm-kpi.is-main .adm-kpi-value { color: var(--accent); }
+
+    .adm-chart {
+      display: flex; align-items: flex-end; gap: 3px; height: 160px; padding: 0 2px;
+      border-bottom: 1px solid var(--grid-line);
+    }
+    .adm-bar { flex: 1 1 0; min-width: 2px; min-height: 2px; background: var(--accent); border-radius: 3px 3px 0 0; }
+    .adm-bar.is-zero { background: var(--grid-line); }
+    .adm-chart-axis { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; font-family: var(--font-mono); font-size: 11.5px; color: var(--text-muted); }
+
+    .adm-table-wrap { overflow-x: auto; }
+    .adm-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    .adm-table th {
+      text-align: left; padding: 8px 12px; font-size: 12px; font-weight: 600; white-space: nowrap;
+      color: var(--text-muted); border-bottom: 1px solid var(--grid-line);
+    }
+    .adm-table td { padding: 10px 12px; color: var(--text); border-bottom: 1px solid var(--grid-line); white-space: nowrap; }
+    .adm-table tbody tr:last-child td { border-bottom: 0; }
+    .adm-table .adm-empty { text-align: center; color: var(--text-muted); white-space: normal; }
+    .adm-provider { font-family: var(--font-mono); font-size: 12px; color: var(--text-muted); }
+    .adm-note { margin: 14px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--text-muted); }
+
+    @media (max-width: 639.98px) {
+      .adm-kpis { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      .adm-kpi { padding: 12px 10px; }
+      .adm-kpi-label { font-size: 11.5px; line-height: 1.3; }
+      .adm-kpi-value { font-size: 22px; }
+      .adm-chart { height: 130px; }
+    }
+  </style>
+
+  <div class="settings-head adm-head">
+    <div>
+      <h1>Pemantauan pengguna</h1>
+      <p class="lede">Jumlah akun Talkins. Halaman ini hanya terbuka untuk admin.</p>
+    </div>
+    <div class="adm-tools">
+      <label for="rangeDays">Grafik</label>
+      <select id="rangeDays" class="adm-select">
+        <option value="7">7 hari</option>
+        <option value="14">14 hari</option>
+        <option value="30" selected>30 hari</option>
+        <option value="90">90 hari</option>
+      </select>
+      <button type="button" class="btn btn-primary" id="btnRefresh">Muat ulang</button>
+    </div>
+  </div>
+  <p class="adm-updated">Diperbarui: <span id="updatedAt">–</span></p>
+
+  <p class="settings-status is-error" id="adminStatus" role="status" aria-live="polite" hidden></p>
+
+  <div class="adm-group">
+    <h2>Pengguna</h2>
+    <div class="adm-kpis">
+      <div class="adm-kpi is-main"><span class="adm-kpi-label">Total pengguna</span><span class="adm-kpi-value" data-stat="total">–</span></div>
+      <div class="adm-kpi"><span class="adm-kpi-label">Masuk dengan Google</span><span class="adm-kpi-value" data-stat="google">–</span></div>
+      <div class="adm-kpi"><span class="adm-kpi-label">Username &amp; kata sandi</span><span class="adm-kpi-value" data-stat="manual">–</span></div>
+    </div>
+  </div>
+
+  <div class="adm-group">
+    <h2>Pendaftar baru</h2>
+    <div class="adm-kpis">
+      <div class="adm-kpi"><span class="adm-kpi-label">24 jam terakhir</span><span class="adm-kpi-value" data-stat="new_24h">–</span></div>
+      <div class="adm-kpi"><span class="adm-kpi-label">7 hari terakhir</span><span class="adm-kpi-value" data-stat="new_7d">–</span></div>
+      <div class="adm-kpi"><span class="adm-kpi-label">30 hari terakhir</span><span class="adm-kpi-value" data-stat="new_30d">–</span></div>
+    </div>
+  </div>
+
+  <div class="adm-group">
+    <h2>Pengguna aktif (login terakhir)</h2>
+    <div class="adm-kpis">
+      <div class="adm-kpi"><span class="adm-kpi-label">24 jam terakhir</span><span class="adm-kpi-value" data-stat="active_24h">–</span></div>
+      <div class="adm-kpi"><span class="adm-kpi-label">7 hari terakhir</span><span class="adm-kpi-value" data-stat="active_7d">–</span></div>
+      <div class="adm-kpi"><span class="adm-kpi-label">30 hari terakhir</span><span class="adm-kpi-value" data-stat="active_30d">–</span></div>
+    </div>
+  </div>
+
+  <section class="settings-card">
+    <h2>Pendaftar per hari</h2>
+    <p class="settings-desc">Jumlah akun baru tiap hari (zona waktu WITA). Hari tanpa pendaftar tampil sebagai garis tipis.</p>
+    <div class="adm-chart" id="signupChart" role="img" aria-label="Grafik pendaftar baru per hari"></div>
+    <div class="adm-chart-axis"><span id="chartFrom">–</span><span id="chartPeak">–</span><span id="chartTo">–</span></div>
+  </section>
+
+  <section class="settings-card">
+    <h2>Pendaftar terbaru</h2>
+    <p class="settings-desc">10 akun terakhir yang mendaftar.</p>
+    <div class="adm-table-wrap">
+      <table class="adm-table">
+        <thead>
+          <tr><th>Nama</th><th>Username</th><th>Email</th><th>Metode</th><th>Daftar</th><th>Login terakhir</th></tr>
+        </thead>
+        <tbody id="recentBody">
+          <tr><td colspan="6" class="adm-empty">Memuat…</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="adm-note">“Aktif” dihitung dari login terakhir. Waktu login hanya diperbarui saat pengguna masuk, bukan setiap kali memakai aplikasi, jadi angka ini bisa lebih kecil dari jumlah pengguna yang benar-benar membuka Talkins.</p>
+  </section>
+</main>
+
+{% include "partials/footer.html" %}
+
+<script src="/static/js/http.js"></script>
+<script src="/static/js/preloader.js"></script>
+<script src="/static/js/theme.js"></script>
+<script src="/static/js/i18n.js"></script>
+<script src="/static/js/router.js"></script>
+<script src="/static/js/admin.js"></script>
+</body>
+</html>
