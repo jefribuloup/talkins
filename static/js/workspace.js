@@ -917,6 +917,262 @@
     }
   }, { signal: pageSignal });
 
+  // ---------- Blok sel dengan drag + menu klik kanan (HP: tekan lama) ----------
+  const MENU_TEXT = {
+    id: { copy: "Salin nilai", chart: "Grafik", bar: "Batang", donut: "Donut", line: "Garis", formulas: "Rumus yang bisa dipakai",
+      loading: "Mencari rumus...", none: "Tidak ada rumus yang cocok untuk pilihan ini.", write: "Tulis di bawah", copyF: "Salin",
+      copied: "Tersalin", noChart: "Blok minimal 2 baris berisi data untuk membuat grafik.", full: "Sel di bawah sudah terisi.",
+      close: "Tutup", cells: "sel", count: "Jumlah data", truncated: "Hanya 30 data pertama yang digambar." },
+    en: { copy: "Copy values", chart: "Chart", bar: "Bar", donut: "Donut", line: "Line", formulas: "Formulas you can use",
+      loading: "Finding formulas...", none: "No formula fits this selection.", write: "Write below", copyF: "Copy",
+      copied: "Copied", noChart: "Select at least 2 rows with data to draw a chart.", full: "The cell below is not empty.",
+      close: "Close", cells: "cells", count: "Count", truncated: "Only the first 30 points are drawn." },
+  };
+  const mt = (k) => MENU_TEXT[chatLang()][k];
+  const cellMenu = document.createElement("div");
+  cellMenu.className = "cell-menu";
+  cellMenu.hidden = true;
+  const menuStyle = document.createElement("style");
+  menuStyle.textContent =
+    ".cell-menu{position:fixed;z-index:80;width:290px;max-width:calc(100vw - 16px);max-height:min(440px,calc(100dvh - 16px));overflow:auto;box-sizing:border-box;" +
+    "padding:6px;background:var(--panel,#1a2420);color:var(--text,#eee);border:1px solid var(--grid-line,#333);border-radius:10px;box-shadow:0 14px 34px rgba(0,0,0,.35);font-size:13px}" +
+    ".cell-menu[hidden]{display:none}.cell-menu button{font:inherit;color:inherit;background:transparent;border:0;border-radius:6px;cursor:pointer;padding:8px}" +
+    ".cell-menu button:hover,.cell-menu button:focus-visible{background:rgba(127,127,127,.18)}" +
+    ".cell-menu .cm-title{padding:4px 8px;color:var(--text-muted,#999);font-size:11px;text-transform:uppercase}" +
+    ".cell-menu .cm-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}.cell-menu .cm-f{flex:1;min-width:0;padding:4px 8px;overflow-wrap:anywhere}" +
+    ".cell-menu .cm-f small{display:block;color:var(--text-muted,#999)}.cell-menu .cm-chart{padding:8px}" +
+    ".cell-menu .cm-item{display:block;width:100%;text-align:left}.cell-menu .cm-sep{border-top:1px solid var(--grid-line,#333);margin:4px 0}" +
+    "#tableWrap td,#tableWrap th{-webkit-touch-callout:none}";
+  document.body.append(menuStyle, cellMenu);
+  let menuToken = 0;
+
+  function closeCellMenu() {
+    menuToken++;
+    cellMenu.hidden = true;
+  }
+
+  function placeMenu(x, y) {
+    const w = cellMenu.offsetWidth, h = cellMenu.offsetHeight;
+    cellMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - w - 8)) + "px";
+    cellMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - h - 8)) + "px";
+  }
+
+  // Nilai blok terpilih (satu persegi; maksimal SUGGEST_MAX_CELLS sel)
+  async function selectedRows() {
+    const x = rects()[0];
+    if (!x) return [];
+    const r2 = Math.min(x.r2, x.r1 + Math.ceil(SUGGEST_MAX_CELLS / (x.c2 - x.c1 + 1)) - 1, state.meta.total_rows - 1);
+    await ensureBlocks(x.r1, r2);
+    const rows = [];
+    for (let r = x.r1; r <= r2; r++) {
+      const line = [];
+      for (let c = x.c1; c <= x.c2; c++) line.push(getVal(r, c) ?? "");
+      rows.push(line);
+    }
+    return rows;
+  }
+
+  // Data grafik: kolom teks = label, kolom angka = nilai. Kalau hanya teks: hitung frekuensinya.
+  function chartData(rows, type) {
+    const num = (v) => (String(v).trim() === "" || isNaN(Number(v)) ? null : Number(v));
+    const width = rows[0] ? rows[0].length : 0;
+    const share = (j) => rows.filter((r) => num(r[j]) !== null).length / (rows.length || 1);
+    const valueCol = [...Array(width).keys()].find((j) => share(j) >= 0.5);
+    let points, title = "";
+    if (valueCol === undefined) {
+      const freq = new Map();
+      rows.forEach((r) => { if (String(r[0]).trim()) freq.set(String(r[0]), (freq.get(String(r[0])) || 0) + 1); });
+      points = [...freq].sort((a, b) => b[1] - a[1]);
+      title = mt("count");
+    } else {
+      const labelCol = [...Array(width).keys()].find((j) => j !== valueCol && share(j) < 0.5);
+      const first = rects()[0].r1;
+      points = rows.map((r, i) => [labelCol === undefined ? String(first + i + 1) : String(r[labelCol]), num(r[valueCol])])
+        .filter((p) => p[1] !== null);
+      if (type === "donut") points = points.filter((p) => p[1] > 0);
+    }
+    if (points.length < 2) return null;
+    const max = type === "donut" ? 8 : 30;
+    return {
+      cut: points.length > max,
+      chart: { type, title, labels: points.slice(0, max).map((p) => p[0]), values: points.slice(0, max).map((p) => p[1]) },
+    };
+  }
+
+  function menuButton(text, onClick, className) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    if (className) b.className = className;
+    b.addEventListener("click", onClick);
+    return b;
+  }
+
+  function menuTitle(text) {
+    const el = document.createElement("div");
+    el.className = "cm-title";
+    el.textContent = text;
+    return el;
+  }
+
+  async function openCellMenu(px, py) {
+    const x = rects()[0];
+    if (!x || !state.meta) return;
+    const token = ++menuToken;
+    const address = idxToLetters(x.c1) + (x.r1 + 1) + (selCount() > 1 ? ":" + idxToLetters(x.c2) + (x.r2 + 1) : "");
+    cellMenu.replaceChildren(menuTitle(`${address} · ${selCount()} ${mt("cells")}`));
+
+    const copy = menuButton(mt("copy"), async () => {
+      const rows = await selectedRows();
+      await copyText(rows.map((r) => r.join("\t")).join("\n"));
+      copy.textContent = mt("copied");
+      setTimeout(closeCellMenu, 700);
+    }, "cm-item");
+
+    const chartBox = document.createElement("div");
+    chartBox.className = "cm-chart";
+    const charts = document.createElement("div");
+    charts.className = "cm-row";
+    ["bar", "donut", "line"].forEach((type) => charts.appendChild(menuButton(mt(type), async () => {
+      const data = chartData(await selectedRows(), type);
+      chartBox.innerHTML = data ? renderChart(JSON.stringify(data.chart)) : "";
+      if (!data) chartBox.textContent = mt("noChart");
+      else if (data.cut) chartBox.append(menuTitle(mt("truncated")));
+      placeMenu(px, py);
+    })));
+
+    const list = document.createElement("div");
+    list.appendChild(menuTitle(mt("loading")));
+    const sep = () => Object.assign(document.createElement("div"), { className: "cm-sep" });
+    cellMenu.append(copy, sep(), menuTitle(mt("chart")), charts, chartBox, sep(), list,
+      menuButton(mt("close"), closeCellMenu, "cm-item"));
+    cellMenu.hidden = false;
+    placeMenu(px, py);
+
+    try {
+      const req = await suggestRequest(state.meta);
+      let items = [];
+      if (req.body) {
+        // pemisah "," agar bisa langsung dihitung server saat ditulis ke sel
+        const res = await fetch("/api/formula-suggest", {
+          method: "POST", noLoader: true, headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...req.body, sep: "," }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+        items = data.suggestions || [];
+      }
+      if (token !== menuToken) return;
+      list.replaceChildren(menuTitle(items.length ? mt("formulas") : req.error ? t(req.error) : mt("none")));
+      items.forEach((item) => {
+        const row = document.createElement("div");
+        row.className = "cm-row";
+        const info = document.createElement("div");
+        info.className = "cm-f";
+        info.textContent = item.formula;
+        const small = document.createElement("small");
+        small.textContent = item.kind === "single" ? "= " + fmtVal(item.result).replace(/<[^>]+>/g, "") : item.description;
+        info.title = item.description;
+        info.appendChild(small);
+        row.appendChild(info);
+        const c = menuButton(mt("copyF"), async () => { await copyText(item.formula); c.textContent = mt("copied"); });
+        row.appendChild(c);
+        if (item.kind === "single") {
+          row.appendChild(menuButton(mt("write"), async () => {
+            const r = x.r2 + 1;
+            await ensureBlocks(Math.min(r, state.meta.total_rows - 1), Math.min(r, state.meta.total_rows - 1));
+            if (isFilled(getVal(r, x.c1))) { alert(mt("full")); return; }
+            closeCellMenu();
+            await commitCell(r, x.c1, item.formula);
+          }));
+        }
+        list.appendChild(row);
+      });
+    } catch (err) {
+      if (token === menuToken) list.replaceChildren(menuTitle(err.message));
+    }
+    if (token === menuToken) placeMenu(px, py);
+  }
+
+  // Sel / baris / kolom di bawah penunjuk
+  function hitTarget(el) {
+    const cell = el.closest && el.closest("td[data-col], td.row-gutter, th[data-col]");
+    if (!cell) return null;
+    if (cell.matches("th")) { const c = Number(cell.dataset.col); return { r: 0, c, rect: normRect(0, c, lastRowIdx(), c) }; }
+    const r = Number(cell.dataset.row);
+    if (cell.matches(".row-gutter")) return { r, c: 0, rect: normRect(r, 0, r, lastColIdx()) };
+    const c = Number(cell.dataset.col);
+    return { r, c, rect: normRect(r, c, r, c) };
+  }
+
+  function contextAt(el, x, y) {
+    const hit = hitTarget(el);
+    if (!hit) return false;
+    // klik di luar blok = pilih sel itu dulu; di dalam blok = pertahankan blok
+    if (!isSelected(hit.r, hit.c) || rects().length > 1) applySelection(hit.rect, {}, { anchor: { r: hit.r, c: hit.c }, single: true });
+    openCellMenu(x, y);
+    return true;
+  }
+
+  let drag = null, dragged = false, press = null;
+  const cancelPress = () => { clearTimeout(press && press.timer); press = null; };
+
+  tableBody.addEventListener("pointerdown", (e) => {
+    const cell = e.target.closest("td[data-col]");
+    dragged = false;
+    if (e.pointerType === "touch") {
+      const el = e.target, x = e.clientX, y = e.clientY;
+      cancelPress();
+      press = { x, y, timer: setTimeout(() => { dragged = true; contextAt(el, x, y); }, 550) };
+      return;
+    }
+    if (e.button !== 0 || !cell || e.shiftKey || e.ctrlKey || e.metaKey || edit.active) return;
+    const start = { r: Number(cell.dataset.row), c: Number(cell.dataset.col) };
+    drag = { start, last: start };
+  });
+
+  document.addEventListener("pointermove", (e) => {
+    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) cancelPress();
+    if (!drag) return;
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const cell = under && under.closest("td[data-col]");
+    if (!cell) return;
+    const now = { r: Number(cell.dataset.row), c: Number(cell.dataset.col) };
+    if (now.r === drag.last.r && now.c === drag.last.c) return;
+    drag.last = now;
+    dragged = true;
+    state.sel = { rects: [normRect(drag.start.r, drag.start.c, now.r, now.c)], anchor: drag.start };
+    state.precedents.clear();
+    renderGrid(true);
+  }, { signal: pageSignal });
+
+  const endPointer = () => {
+    cancelPress();
+    if (drag && dragged) selectionChanged(); // panel rumus & badge diperbarui sekali di akhir
+    drag = null;
+  };
+  document.addEventListener("pointerup", endPointer, { signal: pageSignal });
+  document.addEventListener("pointercancel", endPointer, { signal: pageSignal });
+
+  // klik setelah drag / tekan lama jangan mengganti blok yang baru dibuat
+  tableWrap.addEventListener("click", (e) => {
+    if (dragged) { dragged = false; e.stopPropagation(); }
+  }, true);
+  tableWrap.addEventListener("mousedown", (e) => {
+    if (!edit.active && e.target.closest("td[data-col]")) e.preventDefault(); // cegah teks ikut tersorot
+  });
+  [tableBody, tableLetters].forEach((el) => el.addEventListener("contextmenu", (e) => {
+    if (edit.active) return;
+    if (contextAt(e.target, e.clientX, e.clientY)) { e.preventDefault(); cancelPress(); }
+  }));
+
+  document.addEventListener("pointerdown", (e) => {
+    if (!cellMenu.hidden && !cellMenu.contains(e.target)) closeCellMenu();
+  }, { signal: pageSignal });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCellMenu(); }, { signal: pageSignal });
+  tableWrap.addEventListener("scroll", () => { if (!press) closeCellMenu(); }, { passive: true });
+  window.addEventListener("mejadata:pageleave", () => { closeCellMenu(); cellMenu.remove(); menuStyle.remove(); }, { once: true });
+
   // Tinggi area kerja = layar dikurangi navbar + bar aksi. Footer sengaja TIDAK ikut dihitung:
   // ia tetap di bawah (lewat scroll), jadi tabel & chat bisa memakai hampir seluruh tinggi layar.
   (function fitWorkspaceHeight() {
