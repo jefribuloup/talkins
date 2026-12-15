@@ -13,7 +13,7 @@ import math
 import re
 import statistics
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 MAX_CELLS = 20000
@@ -51,6 +51,11 @@ _TXT = {
         "d.textjoin": "Menggabungkan isi sel satu baris, melewati sel kosong. Excel 2019 ke atas.",
         "d.year": "Mengambil tahun dari tanggal.",
         "d.month": "Mengambil bulan (1-12).",
+        "d.xlookup": 'Cari nilai {key} di kolom pertama, ambil pasangannya dari kolom kedua.',
+        "d.notfound": 'Tidak ditemukan',
+        "d.datedif": 'Jumlah hari dari tanggal tersebut sampai hari ini.',
+        "d.age": 'Jumlah tahun penuh dari tanggal tersebut sampai hari ini.',
+        "d.weekday": 'Urutan hari dalam seminggu (Senin = 1, Minggu = 7).',
         "d.day": "Mengambil tanggal (1-31).",
         "d.sumif": "Jumlah kolom {vc} untuk baris yang kolom {kc}-nya {label}.",
         "d.vlookup": "Mencari isi {key} di kolom pertama pilihan, lalu mengambil nilai kolom ke-2 "
@@ -85,6 +90,11 @@ _TXT = {
         "d.textjoin": "Joins the cells of one row, skipping empty ones. Excel 2019 or later.",
         "d.year": "Extracts the year from a date.",
         "d.month": "Extracts the month (1-12).",
+        "d.xlookup": 'Find {key} in the first column and return its match from the second column.',
+        "d.notfound": 'Not found',
+        "d.datedif": 'Number of days from that date until today.',
+        "d.age": 'Full years from that date until today.',
+        "d.weekday": 'Day of the week (Monday = 1, Sunday = 7).',
         "d.day": "Extracts the day of the month (1-31).",
         "d.sumif": "Sum of column {vc} for rows where column {kc} is {label}.",
         "d.vlookup": "Looks up {key} in the first column of the selection and returns column 2 "
@@ -401,6 +411,18 @@ def analyze_selection(rows, start_row=2, start_col=1, sep=",", max_preview=MAX_P
                             T("d.month"), [(d, d.month) for d in dvals]))
         out.append(_per_row("day", "DAY", CAT_DATE, call("DAY", first),
                             T("d.day"), [(d, d.day) for d in dvals]))
+        out.append(_per_row("weekday", "WEEKDAY", CAT_DATE, call("WEEKDAY", first, "2"),
+                            T("d.weekday"), [(d, d.weekday() + 1) for d in dvals]))
+        today = (datetime.utcnow() + timedelta(hours=8)).date()  # WITA, sama dengan TODAY() di server
+        past = [d for d in dvals if d.date() <= today]
+        if past:
+            out.append(_per_row("datedif", "DATEDIF (hari)" if lang != "en" else "DATEDIF (days)", CAT_DATE,
+                                call("DATEDIF", first, "TODAY()", _q("D")),
+                                T("d.datedif"), [(d, (today - d.date()).days) for d in past]))
+            out.append(_per_row("age", "DATEDIF (tahun)" if lang != "en" else "DATEDIF (years)", CAT_DATE,
+                                call("DATEDIF", first, "TODAY()", _q("Y")),
+                                T("d.age"),
+                                [(d, today.year - d.year - ((today.month, today.day) < (d.month, d.day))) for d in past]))
 
     # --- SUMIF: kolom teks sebagai kunci, kolom angka sebagai nilai ---
     if nc >= 2 and jt is not None and jn is not None and jt != jn:
@@ -415,6 +437,19 @@ def analyze_selection(rows, start_row=2, start_col=1, sep=",", max_preview=MAX_P
             vr = ref(r1, c1 + jn, r2, c1 + jn)
             out.append(_single("sumif", "SUMIF", CAT_SUMMARY, call("SUMIF", kr, _criteria(label), vr),
                                T("d.sumif", vc=col_letter(c1 + jn), kc=col_letter(c1 + jt), label=_q(label)), total))
+
+    # --- XLOOKUP: kolom pertama sebagai kunci, kolom kedua sebagai hasil ---
+    if nr >= 2 and nc >= 2:
+        idx = next((i for i in range(nr - 1, -1, -1) if not _is_blank(grid[i][0])), None)
+        if idx is not None:
+            key = grid[idx][0]
+            hit = next(row for row in grid if not _is_blank(row[0]) and _same(row[0], key))
+            out.append(_single(
+                "xlookup", "XLOOKUP", CAT_LOOKUP,
+                call("XLOOKUP", a1(r1 + idx, c1), ref(r1, c1, r2, c1, True),
+                     ref(r1, c1 + 1, r2, c1 + 1, True), _q(T("d.notfound"))),
+                T("d.xlookup", key=a1(r1 + idx, c1)),
+                "0" if _is_blank(hit[1]) else hit[1]))
 
     # --- VLOOKUP / HLOOKUP ---
     if nr >= 2 and nc >= 2 and nr >= nc:
