@@ -1038,6 +1038,72 @@ def _f_hlookup(a):
     return 0 if _is_blank(v) else v
 
 
+def _vector(v, name):
+    """Range satu baris / satu kolom -> daftar nilai."""
+    table = v if isinstance(v, list) else [[v]]
+    if len(table) == 1:
+        return list(table[0])
+    if all(len(row) == 1 for row in table):
+        return [row[0] for row in table]
+    raise XlError("#VALUE!")
+
+
+def _f_xlookup(a):
+    _need(a, 3, 4, "XLOOKUP")  # pencocokan persis; argumen ke-4 = hasil bila tidak ditemukan
+    key = _scalar(a[0])
+    keys, results = _vector(a[1], "XLOOKUP"), _vector(a[2], "XLOOKUP")
+    if len(keys) != len(results):
+        raise XlError("#VALUE!")
+    idx = _lookup(key, keys, True)
+    if idx is None:
+        if len(a) == 4:
+            return _scalar(a[3])
+        raise XlError("#N/A")
+    return 0 if _is_blank(results[idx]) else results[idx]
+
+
+def _f_date(a):
+    _need(a, 3, 3, "DATE")
+    year, month, day = (int(_num(x)) for x in a)
+    year += (month - 1) // 12  # seperti Excel: bulan 13 = Januari tahun berikutnya
+    month = (month - 1) % 12 + 1
+    try:
+        return (datetime(year, month, 1) + timedelta(days=day - 1)).strftime("%Y-%m-%d")
+    except (ValueError, OverflowError):
+        raise XlError("#NUM!")
+
+
+def _f_today(a):
+    _need(a, 0, 0, "TODAY")
+    return (datetime.utcnow() + timedelta(hours=8)).strftime("%Y-%m-%d")  # WITA
+
+
+def _f_datedif(a):
+    _need(a, 3, 3, "DATEDIF")
+    start, end, unit = _to_dt(a[0]), _to_dt(a[1]), _text(_scalar(a[2])).upper()
+    if start > end:
+        raise XlError("#NUM!")
+    months = (end.year - start.year) * 12 + end.month - start.month - (end.day < start.day)
+    if unit == "D":
+        return (end.date() - start.date()).days
+    if unit == "M":
+        return months
+    if unit == "Y":
+        return months // 12
+    raise XlError("#NUM!")
+
+
+def _f_weekday(a):
+    _need(a, 1, 2, "WEEKDAY")
+    kind = int(_num(a[1])) if len(a) == 2 else 1
+    day = _to_dt(a[0]).weekday()  # Senin = 0
+    if kind == 1:
+        return (day + 1) % 7 + 1  # Minggu = 1
+    if kind == 2:
+        return day + 1            # Senin = 1
+    raise XlError("#NUM!")
+
+
 _FUNCS = {
     "SUM": _f_sum, "AVERAGE": _f_average, "MIN": _f_min, "MAX": _f_max, "MEDIAN": _f_median,
     "STDEV.S": _f_stdev, "STDEV": _f_stdev,
@@ -1050,5 +1116,6 @@ _FUNCS = {
     "CONCAT": _f_concat, "CONCATENATE": _f_concat, "TEXTJOIN": _f_textjoin,
     "YEAR": _f_year, "MONTH": _f_month, "DAY": _f_day,
     "AND": _f_and, "OR": _f_or, "NOT": _f_not,
-    "VLOOKUP": _f_vlookup, "HLOOKUP": _f_hlookup,
+    "VLOOKUP": _f_vlookup, "HLOOKUP": _f_hlookup, "XLOOKUP": _f_xlookup,
+    "DATE": _f_date, "TODAY": _f_today, "DATEDIF": _f_datedif, "WEEKDAY": _f_weekday,
 }
