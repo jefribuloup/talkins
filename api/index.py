@@ -12,6 +12,7 @@ import secrets
 import sys
 import threading
 import uuid
+from datetime import datetime, timezone
 
 import time
 
@@ -67,6 +68,42 @@ UPLOAD_LIMIT_MB = 4 if os.environ.get("VERCEL") else MAX_UPLOAD_MB
 # Saran rumus untuk sel yang dipilih di tab Rumus: POST /api/formula-suggest
 formula_engine.register_routes(app)
 feedback.register_routes(app)
+
+# ---------- Halaman admin /doktordum: hanya untuk akun di ADMIN_EMAILS ----------
+# Nama link bukan pengaman. Selain admin, semua alamat di bawah ini dijawab 404 (sama persis dengan
+# alamat yang tidak ada), termasuk untuk pengunjung yang belum login: TIDAK dialihkan ke /login karena
+# itu membocorkan bahwa halamannya ada. Karena itu pengaman ini harus terdaftar SEBELUM
+# auth.register_routes(app) di bawah (before_request jalan sesuai urutan pendaftaran, dan gerbang
+# login bawaan ada di dalam auth.register_routes).
+
+
+def _admin_emails():
+    """Daftar email admin dari env ADMIN_EMAILS (pisahkan dengan koma/spasi), huruf kecil."""
+    raw = os.environ.get("ADMIN_EMAILS", "")
+    return {e.strip().lower() for e in re.split(r"[,;\s]+", raw) if e.strip()}
+
+
+def _is_admin():
+    """True hanya bila ADMIN_EMAILS terisi dan akun yang login cocok. Hanya akun Google yang dihitung:
+    email-nya sudah diverifikasi Google, sedangkan daftar manual tidak memverifikasi email, jadi orang
+    lain bisa saja mendaftar manual memakai email admin."""
+    admins = _admin_emails()
+    if not admins:
+        return False
+    user = auth.current_user()
+    if not user or user.get("provider") != "google":
+        return False
+    return (user.get("email") or "").strip().lower() in admins
+
+
+@app.before_request
+def admin_guard():
+    path = request.path
+    if path == "/doktordum" or path.startswith(("/doktordum/", "/api/doktordum")):
+        if not _is_admin():
+            abort(404)
+    return None
+
 
 # Login & daftar via Google OAuth: /login, /auth/google, /auth/google/callback, /auth/logout, /api/me
 auth.register_routes(app)
@@ -308,6 +345,30 @@ def dashboard():
 @app.route("/workspace/<file_id>")
 def workspace(file_id):
     return render_template("workspace.html", file_id=file_id)
+
+
+@app.route("/doktordum")
+def admin_page():
+    """Halaman admin (pengamannya: admin_guard di atas)."""
+    resp = app.make_response(render_template("admin.html"))
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    return resp
+
+
+@app.route("/api/doktordum/users", methods=["GET"])
+def api_admin_users():
+    """Statistik jumlah pengguna Talkins. Query ?days=7..365 mengatur panjang grafik pendaftar harian."""
+    try:
+        days = int(request.args.get("days", 30))
+    except ValueError:
+        days = 30
+    try:
+        data = db.get_user_stats(days=days, recent=10)
+    except Exception as e:
+        return _error_response(e, "Statistik belum bisa dimuat. Coba lagi sebentar lagi.")
+    data["generated_at"] = datetime.now(timezone.utc).isoformat()
+    return jsonify(data)
 
 
 # ---------- API: Upload & file management ----------
