@@ -989,3 +989,81 @@ def get_chat_history(session_id, file_id, limit=50):
     cur.close()
     conn.close()
     return [dict(r, created_at=r["created_at"].isoformat()) for r in rows]
+
+
+# ---------- Statistik pengguna (halaman admin /doktordum) ----------
+
+ADMIN_TZ = "Asia/Makassar"  # hari dihitung menurut WITA, bukan UTC
+
+
+def get_user_stats(days=30, recent=10):
+    """Ringkasan jumlah pengguna untuk halaman admin. Hanya membaca, tidak mengubah apa pun.
+
+    Return dict siap di-JSON-kan:
+      totals  : total, google, manual, baru 24 jam/7 hari/30 hari, aktif 24 jam/7 hari/30 hari
+      daily   : pendaftar per hari selama `days` hari terakhir (hari ini terakhir, nol tetap tampil)
+      recent  : `recent` pendaftar terbaru (username, nama, email, provider, waktu daftar & login)
+
+    "Aktif" = punya login terakhir (users.last_login_at) dalam rentang itu. Kolom ini diperbarui
+    saat login, bukan tiap permintaan, jadi pengguna yang sesinya masih berlaku belum tentu terhitung.
+    """
+    days = max(1, min(int(days), 365))
+    recent = max(0, min(int(recent), 50))
+    conn = get_conn()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+
+        cur.execute(
+            """
+            SELECT
+              COUNT(*)::int AS total,
+              COUNT(*) FILTER (WHERE COALESCE(provider, 'google') = 'google')::int AS google,
+              COUNT(*) FILTER (WHERE provider = 'manual')::int AS manual,
+              COUNT(*) FILTER (WHERE created_at > now() - interval '24 hours')::int AS new_24h,
+              COUNT(*) FILTER (WHERE created_at > now() - interval '7 days')::int AS new_7d,
+              COUNT(*) FILTER (WHERE created_at > now() - interval '30 days')::int AS new_30d,
+              COUNT(*) FILTER (WHERE last_login_at > now() - interval '24 hours')::int AS active_24h,
+              COUNT(*) FILTER (WHERE last_login_at > now() - interval '7 days')::int AS active_7d,
+              COUNT(*) FILTER (WHERE last_login_at > now() - interval '30 days')::int AS active_30d
+            FROM users
+            """
+        )
+        totals = dict(cur.fetchone())
+
+        cur.execute(
+            f"""
+            WITH d AS (
+              SELECT generate_series(
+                       (now() AT TIME ZONE '{ADMIN_TZ}')::date - %s,
+                       (now() AT TIME ZONE '{ADMIN_TZ}')::date,
+                       interval '1 day')::date AS day
+            )
+            SELECT d.day, COUNT(u.id)::int AS signups
+            FROM d
+            LEFT JOIN users u ON (u.created_at AT TIME ZONE '{ADMIN_TZ}')::date = d.day
+            GROUP BY d.day
+            ORDER BY d.day
+            """,
+            (days - 1,),
+        )
+        daily = [{"date": r["day"].isoformat(), "signups": r["signups"]} for r in cur.fetchall()]
+
+        latest = []
+        if recent:
+            cur.execute(
+                "SELECT username, name, email, COALESCE(provider, 'google') AS provider, "
+                "created_at, last_login_at FROM users ORDER BY created_at DESC LIMIT %s",
+                (recent,),
+            )
+            latest = [
+                dict(
+                    r,
+                    created_at=r["created_at"].isoformat(),
+                    last_login_at=r["last_login_at"].isoformat() if r["last_login_at"] else None,
+                )
+                for r in cur.fetchall()
+            ]
+        cur.close()
+        return {"totals": totals, "daily": daily, "recent": latest}
+    finally:
+        conn.close()
