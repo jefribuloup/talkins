@@ -8,14 +8,25 @@ Environment variables (Vercel):
   SMTP_PASSWORD  kata sandi email / App Password
   MAIL_FROM      opsional, mis. "Talkins <no-reply@lontaras.com>" (default: SMTP_USER)
 """
+import logging
 import os
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid, parseaddr
 from html import escape
 
 TIMEOUT_SECONDS = 15
+LOGIN_ATTEMPTS = 3        # percobaan membuka koneksi + login bila server memutus koneksi di tengah jalan
+RETRY_DELAY_SECONDS = 1.0
+
+log = logging.getLogger(__name__)
+
+# Server yang memutus koneksi secara mendadak (bukan menolak dengan kode 535). Hanya ini yang diulang;
+# salah sandi (SMTPAuthenticationError) dan timeout sengaja TIDAK diulang supaya akun email tidak
+# terkunci oleh percobaan beruntun dan fungsi tidak menggantung.
+_DROPPED = (smtplib.SMTPServerDisconnected, ConnectionResetError, ConnectionAbortedError, ssl.SSLEOFError)
 
 
 def _env(name, default=""):
@@ -46,16 +57,67 @@ def send(to, subject, text, html=None):
         msg.add_alternative(html, subtype="html")
 
     host, port = _env("SMTP_HOST"), int(_env("SMTP_PORT", "465"))
+    server = _open_logged_in(host, port, _env("SMTP_USER"), _env("SMTP_PASSWORD"))
+    try:
+        server.send_message(msg)
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            server.close()
+
+
+def _open_logged_in(host, port, user, password):
+    """Buka koneksi SMTP yang sudah login. Bila server memutus koneksi saat login, ulangi dengan
+    koneksi baru; percobaan kedua memakai AUTH LOGIN klasik (tanpa initial response) karena sebagian
+    server mail menutup koneksi saat menerima `AUTH PLAIN <kredensial>` dalam satu baris."""
+    last = None
+    for attempt in range(1, LOGIN_ATTEMPTS + 1):
+        classic = attempt == 2
+        server = None
+        try:
+            server = _connect(host, port)
+            if classic:
+                server.ehlo_or_helo_if_needed()
+                steps = iter((user, password))
+                server.auth("LOGIN", lambda challenge=None: next(steps), initial_response_ok=False)
+            else:
+                server.login(user, password)
+            return server
+        except _DROPPED as e:
+            last = e
+            log.warning(
+                "SMTP diputus server saat login (percobaan %d/%d, host=%s, port=%s, mode=%s): %s",
+                attempt, LOGIN_ATTEMPTS, host, port, "LOGIN" if classic else "default", type(e).__name__,
+            )
+            if server is not None:
+                try:
+                    server.close()
+                except Exception:
+                    pass
+            if attempt < LOGIN_ATTEMPTS:
+                time.sleep(RETRY_DELAY_SECONDS)
+        except Exception:
+            if server is not None:
+                try:
+                    server.close()
+                except Exception:
+                    pass
+            raise
+    raise last
+
+
+def _connect(host, port):
     context = ssl.create_default_context()
     if port == 465:
-        server = smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_SECONDS, context=context)
-    else:
-        server = smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS)
-    with server:
-        if port != 465:
-            server.starttls(context=context)
-        server.login(_env("SMTP_USER"), _env("SMTP_PASSWORD"))
-        server.send_message(msg)
+        return smtplib.SMTP_SSL(host, port, timeout=TIMEOUT_SECONDS, context=context)
+    server = smtplib.SMTP(host, port, timeout=TIMEOUT_SECONDS)
+    try:
+        server.starttls(context=context)
+    except Exception:
+        server.close()
+        raise
+    return server
 
 
 def send_password_reset(to, name, link, minutes, lang="id"):
