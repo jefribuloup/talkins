@@ -305,6 +305,23 @@ def get_user(user_id):
     return dict(row) if row else None
 
 
+def find_manual_account_by_email(email):
+    """True bila ada akun daftar-manual (username + kata sandi, belum tertaut Google) dengan email ini.
+    Dipakai sisi Google: email yang sama tidak boleh membuat akun kedua (data pengguna jadi dobel)."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "SELECT 1 FROM users WHERE lower(email)=%s AND provider='manual' AND google_sub IS NULL LIMIT 1",
+            (email.lower(),),
+        )
+        found = cur.fetchone() is not None
+        cur.close()
+        return found
+    finally:
+        conn.close()
+
+
 def find_register_conflict(username, email):
     """Cek bentrok sebelum daftar manual. Mengembalikan kode error atau None:
     username_taken  -> username sudah dipakai
