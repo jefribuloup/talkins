@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<title>Atur ulang kata sandi — Talkins</title>
+<title>{{ "Verifikasi email" if mode in ("verify", "verify_invalid") else "Atur ulang kata sandi" }} — Talkins</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/main.css">
@@ -41,6 +41,16 @@
         </label>
         <button type="submit" class="btn btn-primary login-submit" data-i18n="reset.new.submit">Simpan kata sandi</button>
       </form>
+    {% elif mode == "verify" %}
+      <h1>Satu langkah lagi</h1>
+      <p class="login-sub">Klik tombol di bawah untuk memastikan kamu bukan robot dan menyelesaikan pendaftaran akun <strong>{{ info.email }}</strong>.</p>
+      <form class="login-form" id="verifyForm" novalidate>
+        <button type="submit" class="btn btn-primary login-submit">Verifikasi &amp; selesaikan pendaftaran</button>
+      </form>
+    {% elif mode == "verify_invalid" %}
+      <h1>Tautan tidak berlaku</h1>
+      <p class="login-sub">Tautan verifikasi sudah kedaluwarsa atau pernah dipakai. Silakan daftar lagi untuk mendapatkan tautan baru.</p>
+      <a class="btn btn-primary login-submit" href="/daftar">Daftar lagi</a>
     {% else %}
       <h1 data-i18n="reset.invalid.title">Tautan tidak berlaku</h1>
       <p class="login-sub" data-i18n="reset.invalid.sub">Tautan sudah kedaluwarsa atau pernah dipakai. Silakan minta tautan baru.</p>
@@ -74,6 +84,9 @@
       password_long: "Kata sandi terlalu panjang (maksimal 128 karakter).",
       password_mismatch: "Ulangan kata sandi tidak sama.",
       token_invalid: "Tautan sudah tidak berlaku. Minta tautan baru.",
+      username_taken: "Username ini sudah dipakai orang lain. Silakan daftar lagi dengan username berbeda.",
+      email_taken: "Email ini sudah terdaftar. Silakan masuk.",
+      email_google: "Email ini sudah terdaftar lewat Google. Silakan masuk dengan Google.",
       failed: "Terjadi gangguan. Coba lagi sebentar lagi."
     };
 
@@ -121,6 +134,10 @@
         form.hidden = true;
         document.getElementById("resetSent").hidden = false;
       });
+
+    bind(document.getElementById("verifyForm"), "/auth/verify-email",
+      function () { return { token: card.getAttribute("data-token") }; },
+      function (body) { window.location.replace(body.redirect); });
 
     bind(document.getElementById("newPasswordForm"), "/auth/reset",
       function () { return { token: card.getAttribute("data-token") }; },
