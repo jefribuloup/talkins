@@ -54,6 +54,11 @@
         </label>
         <button type="submit" class="btn btn-primary login-submit" data-i18n="login.submit.register">Daftar</button>
       </form>
+      <div class="login-verify" id="verifySent" role="status" hidden>
+        <h2 data-i18n="login.verify.title">Cek email kamu</h2>
+        <p class="login-sub"><span data-i18n="login.verify.sub">Kami mengirim tautan verifikasi ke</span> <strong id="verifyEmail"></strong>. <span data-i18n="login.verify.hint">Klik tautan itu untuk memastikan kamu bukan robot dan menyelesaikan pendaftaran. Cek juga folder Spam. Tautan berlaku 60 menit.</span></p>
+        <button type="button" class="login-error-link" id="verifyBack" data-i18n="login.verify.back">Salah email? Daftar ulang</button>
+      </div>
 </div>
     {% else %}
     <div class="login-panel" data-panel="login">
@@ -180,6 +185,7 @@
         var bad = validate(data);
         if (bad) { showError(bad); return; }
         data.next = nextUrl;
+        data.lang = window.MejaDataI18n ? window.MejaDataI18n.getLang() : "id";
         var btn = form.querySelector(".login-submit");
         var label = btn.textContent;
         btn.disabled = true;
@@ -193,6 +199,12 @@
           .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
           .then(function (r) {
             if (r.ok && r.body.redirect) { goTo(r.body.redirect); return; }
+            if (r.ok && r.body.verify) {  // daftar manual: akun baru jadi setelah email diverifikasi
+              btn.disabled = false;
+              btn.textContent = label;
+              showVerifySent(form, r.body.email);
+              return;
+            }
             showError(r.body.error || "failed", r.body.minutes);
             btn.disabled = false;
             btn.textContent = label;
@@ -203,6 +215,19 @@
             btn.textContent = label;
           });
       });
+    }
+
+    function showVerifySent(form, email) {
+      var box = document.getElementById("verifySent");
+      if (!box) return;
+      document.getElementById("verifyEmail").textContent = email || "";
+      form.style.display = "none";   // .login-form { display:flex } menimpa atribut hidden
+      box.hidden = false;
+      errEl.hidden = true;
+      document.getElementById("verifyBack").onclick = function () {
+        box.hidden = true;
+        form.style.display = "";
+      };
     }
 
     bindForm(document.getElementById("formLogin"), "/auth/login", function (d) {
