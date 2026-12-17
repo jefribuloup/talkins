@@ -17,7 +17,8 @@ Cara kerja identitas:
 Environment variable:
   GOOGLE_CLIENT_ID   (wajib, dari Google Cloud Console; daftarkan domain di "Authorized JavaScript origins")
   GOOGLE_CLIENT_SECRET (hanya untuk alur cadangan /auth/google)
-  APP_BASE_URL       (opsional, mis. https://talkins.vercel.app; dasar redirect URI)
+  APP_BASE_URL       (satu alamat saja, mis. https://talkins.lontaras.com; dasar redirect URI dan tautan di email.
+                      WAJIB untuk pendaftaran manual & lupa sandi, bersama SMTP_* di lib/mailer.py)
   GOOGLE_REDIRECT_URI(opsional, menimpa APP_BASE_URL + /auth/google/callback)
   REQUIRE_LOGIN=0    (opsional, mematikan wajib login; default AKTIF: semua halaman kecuali beranda & /login butuh login)
 """
@@ -56,7 +57,7 @@ _DUMMY_HASH = generate_password_hash("dummy-password-for-timing")
 GOOGLE_ISSUERS = ("accounts.google.com", "https://accounts.google.com")
 
 # Halaman/endpoint yang boleh diakses tanpa login saat REQUIRE_LOGIN aktif
-_PUBLIC_PREFIXES = ("/static/", "/lupa-password", "/reset-password", "/auth/", "/login", "/daftar", "/cara-kerja", "/privasi", "/syarat", "/api/me", "/api/admin/usage", "/api/cron/", "/favicon.ico")
+_PUBLIC_PREFIXES = ("/static/", "/lupa-password", "/reset-password", "/verifikasi-email", "/auth/", "/login", "/daftar", "/cara-kerja", "/privasi", "/syarat", "/api/me", "/api/admin/usage", "/api/cron/", "/favicon.ico")
 
 
 # ---------- Lupa kata sandi ----------
@@ -64,6 +65,11 @@ RESET_MINUTES = 30
 # batas (per menit, per hari): per IP, dan per alamat email supaya kotak masuk orang tidak dibanjiri
 guard._DEFAULTS.setdefault("auth_forgot", {"ip": (5, 30)})
 guard._DEFAULTS.setdefault("auth_forgot_mail", {"ip": (2, 8)})
+
+# ---------- Verifikasi email saat daftar manual ----------
+VERIFY_MINUTES = 60
+guard._DEFAULTS.setdefault("auth_register_mail", {"ip": (2, 8)})   # per alamat email (cegah banjir kotak masuk)
+guard._DEFAULTS.setdefault("auth_verify", {"ip": (10, 100)})
 
 
 def _sha256(value):
@@ -386,17 +392,69 @@ def register_routes(app):
         if password.lower() in (username, email):
             return _json_error("password_weak", 400)
 
+        blocked = guard.check("auth_register_mail", ip="mail:" + _sha256(email)[:32])
+        if blocked:
+            return _json_error("rate_limited", 429, minutes=max(1, round(blocked["retry_after"] / 60)))
+        base = _reset_base_url()
+        if not base or not mailer.is_configured():
+            return _json_error("mail_not_configured", 503)
+
+        # Akun BELUM dibuat di sini. Data disimpan sementara; akun baru jadi setelah email diverifikasi.
+        token = secrets.token_urlsafe(32)
         try:
             conflict = db.find_register_conflict(username, email)
             if conflict:
                 return _json_error(conflict, 409)
-            user = db.create_manual_user(username, name, email, generate_password_hash(password))
-            if not user:  # kalah balapan dgn pendaftar lain yang barusan
-                return _json_error(db.find_register_conflict(username, email) or "username_taken", 409)
+            db.create_pending_registration(
+                _sha256(token), username, name, email, generate_password_hash(password), VERIFY_MINUTES
+            )
         except Exception:
+            logging.getLogger(__name__).exception("Gagal menyimpan pendaftaran")
             return _json_error("failed", 500)
+        try:
+            mailer.send_registration_verify(
+                email, name, f"{base}/verifikasi-email?token={token}", VERIFY_MINUTES,
+                "en" if data.get("lang") == "en" else "id",
+            )
+        except Exception:
+            logging.getLogger(__name__).exception("Gagal mengirim email verifikasi pendaftaran")
+            try:
+                db.delete_pending_registration(_sha256(token))
+            except Exception:
+                pass
+            return _json_error("email_failed", 502)
+        return jsonify({"ok": True, "verify": True, "email": email})
+
+    @app.route("/verifikasi-email")
+    def verify_email_page():
+        token = request.args.get("token", "")[:200]
+        try:
+            pending = db.get_pending_registration(_sha256(token)) if token else None
+        except Exception:
+            pending = None
+        # Halaman hanya menampilkan tombol; akun dibuat lewat POST (pemindai link email tidak ikut memverifikasi)
+        return _reset_page("verify" if pending else "verify_invalid", token if pending else "", pending)
+
+    @app.route("/auth/verify-email", methods=["POST"])
+    def auth_verify_email():
+        if not _csrf_ok():
+            return _json_error("csrf", 403)
+        blocked = guard.check("auth_verify", ip=guard.client_ip())
+        if blocked:
+            return _json_error("rate_limited", 429, minutes=max(1, round(blocked["retry_after"] / 60)))
+        data = request.get_json(silent=True) or {}
+        token = str(data.get("token", ""))[:200]
+        if not token:
+            return _json_error("token_invalid", 400)
+        try:
+            user, code = db.complete_pending_registration(_sha256(token))
+        except Exception:
+            logging.getLogger(__name__).exception("Gagal menyelesaikan pendaftaran")
+            return _json_error("failed", 500)
+        if not user:
+            return _json_error(code, 400 if code == "token_invalid" else 409)
         _login(user, adopt_from=session.get("session_id"), notice="registered")
-        return jsonify({"ok": True, "redirect": "/dashboard"})  # pendaftar baru langsung ke dashboard
+        return jsonify({"ok": True, "redirect": "/dashboard"})  # akun valid -> langsung ke dashboard
 
     @app.route("/auth/login", methods=["POST"])
     def auth_login():
@@ -439,9 +497,9 @@ def register_routes(app):
         _login(user, adopt_from=session.get("session_id"), notice="login")
         return jsonify({"ok": True, "redirect": _safe_next(data.get("next"))})
 
-    def _reset_page(mode, token=""):
+    def _reset_page(mode, token="", info=None):
         resp = app.make_response(render_template(
-            "reset.html", mode=mode, token=token, csrf_token=_csrf_token()
+            "reset.html", mode=mode, token=token, info=info or {}, csrf_token=_csrf_token()
         ))
         resp.headers["Referrer-Policy"] = "no-referrer"  # token di URL tidak bocor ke situs lain
         resp.headers["Cache-Control"] = "no-store"
