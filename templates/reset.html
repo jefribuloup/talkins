@@ -6,7 +6,8 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-<title>{{ "Verifikasi email" if mode in ("verify", "verify_invalid") else "Atur ulang kata sandi" }} — Talkins</title>
+{% set is_verify = mode in ("verify", "verify_invalid") %}
+<title data-i18n="{{ 'reset.title.verify' if is_verify else 'reset.title.reset' }}">{{ "Verifikasi email" if is_verify else "Atur ulang kata sandi" }} — Talkins</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/css/main.css">
@@ -42,15 +43,15 @@
         <button type="submit" class="btn btn-primary login-submit" data-i18n="reset.new.submit">Simpan kata sandi</button>
       </form>
     {% elif mode == "verify" %}
-      <h1>Satu langkah lagi</h1>
-      <p class="login-sub">Klik tombol di bawah untuk memastikan kamu bukan robot dan menyelesaikan pendaftaran akun <strong>{{ info.email }}</strong>.</p>
+      <h1 data-i18n="reset.verify.title">Satu langkah lagi</h1>
+      <p class="login-sub"><span data-i18n="reset.verify.sub">Klik tombol di bawah untuk memastikan kamu bukan robot dan menyelesaikan pendaftaran akun</span> <strong>{{ info.email }}</strong>.</p>
       <form class="login-form" id="verifyForm" novalidate>
-        <button type="submit" class="btn btn-primary login-submit">Verifikasi &amp; selesaikan pendaftaran</button>
+        <button type="submit" class="btn btn-primary login-submit" data-i18n="reset.verify.submit">Verifikasi &amp; selesaikan pendaftaran</button>
       </form>
     {% elif mode == "verify_invalid" %}
-      <h1>Tautan tidak berlaku</h1>
-      <p class="login-sub">Tautan verifikasi sudah kedaluwarsa atau pernah dipakai. Silakan daftar lagi untuk mendapatkan tautan baru.</p>
-      <a class="btn btn-primary login-submit" href="/daftar">Daftar lagi</a>
+      <h1 data-i18n="reset.invalid.title">Tautan tidak berlaku</h1>
+      <p class="login-sub" data-i18n="reset.verify.invalid.sub">Tautan verifikasi sudah kedaluwarsa atau pernah dipakai. Silakan daftar lagi untuk mendapatkan tautan baru.</p>
+      <a class="btn btn-primary login-submit" href="/daftar" data-i18n="reset.verify.invalid.again">Daftar lagi</a>
     {% else %}
       <h1 data-i18n="reset.invalid.title">Tautan tidak berlaku</h1>
       <p class="login-sub" data-i18n="reset.invalid.sub">Tautan sudah kedaluwarsa atau pernah dipakai. Silakan minta tautan baru.</p>
@@ -83,7 +84,7 @@
       password_short: "Kata sandi minimal 8 karakter.",
       password_long: "Kata sandi terlalu panjang (maksimal 128 karakter).",
       password_mismatch: "Ulangan kata sandi tidak sama.",
-      token_invalid: "Tautan sudah tidak berlaku. Minta tautan baru.",
+      token_invalid: "Tautan sudah tidak berlaku. Minta tautan baru atau daftar ulang.",
       username_taken: "Username ini sudah dipakai orang lain. Silakan daftar lagi dengan username berbeda.",
       email_taken: "Email ini sudah terdaftar. Silakan masuk.",
       email_google: "Email ini sudah terdaftar lewat Google. Silakan masuk dengan Google.",
@@ -96,7 +97,14 @@
       if (!FALLBACK[code]) code = "failed";
       var key = "reset.error." + code;
       var text = window.MejaDataI18n ? window.MejaDataI18n.t(key) : key;
-      errEl.textContent = (text === key ? FALLBACK[code] : text).replace("{minutes}", minutes || 1);
+      if (text === key) text = FALLBACK[code];
+      if (text.indexOf("{minutes}") === -1) {
+        errEl.setAttribute("data-i18n", key);   // ikut berganti bila toggle bahasa diklik setelah error muncul
+        errEl.textContent = text;
+      } else {
+        errEl.removeAttribute("data-i18n");
+        errEl.textContent = text.replace("{minutes}", minutes || 1);
+      }
       errEl.hidden = false;
     }
 
