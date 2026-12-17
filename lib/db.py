@@ -73,6 +73,9 @@ _SCHEMA_MIGRATIONS = (
     "CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at)",
     # Token lupa kata sandi (yang disimpan hanya hash-nya)
     "CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL)",
+    # Pendaftaran manual yang menunggu klik tautan verifikasi email (akun baru dibuat setelah diverifikasi)
+    "CREATE TABLE IF NOT EXISTS pending_registrations (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL)",
+    "CREATE INDEX IF NOT EXISTS idx_pending_reg_email ON pending_registrations(lower(email))",
 )
 _schema_ready = False
 
@@ -189,6 +192,8 @@ def init_db():
         CREATE INDEX IF NOT EXISTS idx_usage_user ON usage_events(user_id, created_at);
         CREATE INDEX IF NOT EXISTS idx_usage_session ON usage_events(session_id, created_at);
         CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL);
+        CREATE TABLE IF NOT EXISTS pending_registrations (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL);
+        CREATE INDEX IF NOT EXISTS idx_pending_reg_email ON pending_registrations(lower(email));
         """
     )
     conn.commit()
@@ -343,6 +348,97 @@ def create_manual_user(username, name, email, password_hash):
     cur.close()
     conn.close()
     return dict(row) if row else None
+
+
+def create_pending_registration(token_hash, username, name, email, password_hash, minutes):
+    """Simpan pendaftaran yang menunggu verifikasi email. Data lama untuk email yang sama (dan yang
+    sudah kedaluwarsa) dibuang, jadi mendaftar ulang = tautan lama mati dan tautan baru berlaku."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM pending_registrations WHERE lower(email)=%s OR expires_at < now()", (email.lower(),))
+        cur.execute(
+            "INSERT INTO pending_registrations (token_hash, username, name, email, password_hash, expires_at) "
+            "VALUES (%s,%s,%s,%s,%s, now() + make_interval(mins => %s))",
+            (token_hash, username, name, email, password_hash, minutes),
+        )
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+
+
+def delete_pending_registration(token_hash):
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute("DELETE FROM pending_registrations WHERE token_hash=%s", (token_hash,))
+        conn.commit()
+        cur.close()
+    finally:
+        conn.close()
+
+
+def get_pending_registration(token_hash):
+    """{username, name, email} bila tautan verifikasi masih berlaku (tanpa memakainya), selain itu None."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(
+            "SELECT username, name, email FROM pending_registrations WHERE token_hash=%s AND expires_at > now()",
+            (token_hash,),
+        )
+        row = cur.fetchone()
+        cur.close()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def complete_pending_registration(token_hash):
+    """Pakai tautan verifikasi (sekali saja) dan buat akunnya. Return (user, None) atau (None, kode):
+    token_invalid | username_taken | email_taken | email_google. Username/email dicek ulang karena
+    bisa saja sudah dipakai orang lain sejak pendaftaran dikirim."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(
+            "DELETE FROM pending_registrations WHERE token_hash=%s AND expires_at > now() "
+            "RETURNING username, name, email, password_hash",
+            (token_hash,),
+        )
+        p = cur.fetchone()
+        if not p:
+            conn.commit()
+            return None, "token_invalid"
+        cur.execute("SELECT 1 FROM users WHERE username=%s", (p["username"],))
+        if cur.fetchone():
+            conn.commit()
+            return None, "username_taken"
+        cur.execute(
+            "SELECT (password_hash IS NOT NULL AND password_hash NOT LIKE '!%%') AS is_manual FROM users "
+            "WHERE lower(email)=%s ORDER BY is_manual DESC LIMIT 1",
+            (p["email"].lower(),),
+        )
+        row = cur.fetchone()
+        if row:
+            conn.commit()
+            return None, ("email_taken" if row["is_manual"] else "email_google")
+        cur.execute(
+            """
+            INSERT INTO users (id, username, email, name, password_hash, provider)
+            VALUES (%s,%s,%s,%s,%s,'manual')
+            ON CONFLICT DO NOTHING
+            RETURNING id, username, email, name, picture
+            """,
+            (str(uuid.uuid4()), p["username"], p["email"], p["name"], p["password_hash"]),
+        )
+        user = cur.fetchone()
+        conn.commit()
+        cur.close()
+        return (dict(user), None) if user else (None, "username_taken")
+    finally:
+        conn.close()
 
 
 def get_user_for_login(identifier):
@@ -678,11 +774,13 @@ def purge_expired(guest_days):
         files = cur.rowcount
         cur.execute("DELETE FROM rate_limits WHERE expires_at < now()")
         limits = cur.rowcount
+        cur.execute("DELETE FROM pending_registrations WHERE expires_at < now()")
+        pending = cur.rowcount
         cur.execute("DELETE FROM usage_events WHERE created_at < now() - interval '12 months'")
         usage = cur.rowcount
         conn.commit()
         cur.close()
-        return {"guest_files": files, "rate_limits": limits, "usage_events": usage}
+        return {"guest_files": files, "rate_limits": limits, "usage_events": usage, "pending_registrations": pending}
     finally:
         conn.close()
 
