@@ -171,9 +171,14 @@ def _google_finish(profile, mode="register"):
     if not profile.get("email_verified"):
         return "email_unverified", False
     try:
-        # /login hanya untuk akun yang sudah ada; /daftar membuat akun baru (atau langsung masuk bila sudah ada)
-        if mode == "login" and not db.find_user_by_google_sub(sub):
-            return "not_registered", False
+        if not db.find_user_by_google_sub(sub):
+            # Email ini sudah dipakai akun daftar-manual: jangan buat akun Google kedua (data dobel).
+            # Pemiliknya masuk lewat username/email + kata sandi (kebalikannya sudah dijaga: email_google).
+            if db.find_manual_account_by_email(email):
+                return "email_manual", False
+            # /login hanya untuk akun yang sudah ada; /daftar membuat akun baru (atau langsung masuk bila sudah ada)
+            if mode == "login":
+                return "not_registered", False
         user = db.upsert_user(
             google_sub=sub,
             email=email,
@@ -631,7 +636,10 @@ def register_routes(app):
 
         code_err, is_new = _google_finish(profile, _mode(data.get("mode")))
         if code_err:
-            return _json_error(code_err, 403 if code_err in ("email_unverified", "not_registered") else 500)
+            return _json_error(
+                code_err,
+                403 if code_err in ("email_unverified", "not_registered") else 409 if code_err == "email_manual" else 500,
+            )
         return jsonify({
             "ok": True,
             "is_new": is_new,
