@@ -120,6 +120,31 @@ def _connect(host, port):
     return server
 
 
+def send_registration_verify(to, name, link, minutes, lang="id"):
+    """Email verifikasi pendaftaran: akun baru dibuat setelah penerima mengklik tautannya."""
+    if lang == "en":
+        subject = "Verify your email to finish signing up for Talkins"
+        hello, button = f"Hi {name},", "Verify my email"
+        intro = "Thanks for signing up for Talkins. Click the button below to confirm you're a real person and finish creating your account."
+        note = f"This link is valid for {minutes} minutes and can only be used once. If you didn't sign up, ignore this email and no account will be created."
+    else:
+        subject = "Verifikasi email untuk menyelesaikan pendaftaran Talkins"
+        hello, button = f"Halo {name},", "Verifikasi email saya"
+        intro = "Terima kasih sudah mendaftar di Talkins. Klik tombol di bawah untuk memastikan kamu adalah orang sungguhan dan menyelesaikan pembuatan akun."
+        note = f"Tautan ini berlaku {minutes} menit dan hanya bisa dipakai sekali. Kalau bukan kamu yang mendaftar, abaikan email ini dan tidak ada akun yang dibuat."
+
+    text = f"{hello}\n\n{intro}\n\n{button}: {link}\n\n{note}\n\nTalkins"
+    html = (
+        '<div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;color:#1f1f1f;line-height:1.6">'
+        f"<p>{escape(hello)}</p><p>{escape(intro)}</p>"
+        f'<p><a href="{escape(link)}" style="display:inline-block;padding:12px 20px;background:#f2b705;'
+        f'color:#111;text-decoration:none;border-radius:6px;font-weight:bold">{escape(button)}</a></p>'
+        f'<p style="font-size:13px;color:#666">{escape(note)}</p>'
+        f'<p style="font-size:12px;color:#666;word-break:break-all">{escape(link)}</p></div>'
+    )
+    send(to, subject, text, html)
+
+
 def send_password_reset(to, name, link, minutes, lang="id"):
     if lang == "en":
         subject = "Reset your Talkins password"
