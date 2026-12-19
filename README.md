@@ -1,29 +1,31 @@
 # Talkins
 
-Web app Flask untuk **mengobrol dengan data Excel/spreadsheet**: unggah file, tanya dengan bahasa
-sehari-hari (Indonesia/Inggris), lihat angka dan grafik, rapikan data, lalu jadikan slide.
-Yang diubah hanya salinan kerja di server; file di komputer pengguna tidak disentuh.
+Web app Flask untuk **mengobrol dengan data Excel/spreadsheet**. Ada dua cara memasukkan data:
+**unggah file Excel** atau **tempel link spreadsheet** (Google Sheets publik atau URL file `.xlsx`).
+Lalu tanya dengan bahasa sehari-hari (Indonesia/Inggris), lihat angka dan grafik, rapikan data,
+otak-atik rumus, dan jadikan slide.
+Yang diubah hanya salinan kerja di server; file di komputer maupun spreadsheet online pengguna tidak disentuh.
 
 ## Fitur
 
-**Unggah data**
-- File `.xlsx`, `.xls`, `.xlsm`, satu atau banyak sheet
-- Link Google Sheets atau URL file Excel publik (maks. 20 MB, anti-SSRF)
+**Masukkan data (dua metode)**
+- **File:** `.xlsx`, `.xls`, `.xlsm`, satu atau banyak sheet
+- **Link spreadsheet:** Google Sheets publik (Share → Anyone with the link → Viewer) atau URL file Excel publik (maks. 20 MB, anti-SSRF)
 - File besar lewat Google Drive (maks. 30 MB, dapat diubah)
 - Upload langsung di Vercel maks. 4 MB
-- Deteksi file yang sudah pernah diunggah
+- Deteksi file atau link yang sudah pernah dimasukkan
 
 **Chat dengan data**
 - AI menyusun query SQL yang dijalankan di server (DuckDB) pada seluruh baris
 - Grafik donut, kolom, dan garis langsung di chat
 - Ubah data atau buat kolom baru lewat chat (pratinjau dulu, lalu **Terapkan**)
 - Indikator progres, salin, dan kirim ulang pertanyaan
-- Hanya menjawab seputar isi file
+- Hanya menjawab seputar isi file atau spreadsheet yang dimasukkan
 
 **Olah data**
 - Tampilan seperti Excel dan edit sel, termasuk rumus
 - Buang baris kosong/duplikat, urutkan, filter, ubah ke angka, hapus kolom
-- Reset ke data asli dan unduh salinan `.xlsx`
+- Reset ke data asli dan unduh salinan `.xlsx` (sumber asli, baik file maupun link, tidak diubah)
 
 **Rumus, rekap, slide**
 - Tab Rumus: rumus per sel, sumbernya, dan saran rumus
@@ -46,7 +48,7 @@ python-pptx, HTML/CSS/JS tanpa framework, deploy di Vercel.
 api/index.py         routing Flask
 lib/auth.py          akun, login Google, pengaturan
 lib/db.py            schema dan query Postgres
-lib/excel_engine.py  baca file, olah data, ekspor
+lib/excel_engine.py  baca file atau link, olah data, ekspor
 lib/chat_engine.py   chat, query, grafik
 lib/chat_actions.py  ubah data lewat chat
 lib/query_engine.py  eksekusi SQL di DuckDB
@@ -95,7 +97,7 @@ python api/index.py                            # http://localhost:5000
 | `APP_BASE_URL`, `GOOGLE_REDIRECT_URI` | Menimpa alamat redirect (opsional) | - |
 | `REQUIRE_LOGIN` | `0` mengizinkan tamu | `1` |
 | `DRIVE_MAX_MB`, `URL_MAX_MB` | Batas ukuran file | `30`, `20` |
-| `GUEST_RETENTION_DAYS` | Masa simpan file tamu | `30` |
+| `GUEST_RETENTION_DAYS` | Masa simpan file/link tamu | `30` |
 | `CRON_SECRET` | Wajib agar pembersihan harian berjalan | - |
 | `ADMIN_TOKEN` | Akses laporan `/api/admin/usage` | - |
 | `COMPANY_NAME`, `CONTACT_EMAIL` | Ditampilkan di halaman Privasi/Syarat | - |
