@@ -43,6 +43,61 @@
 
   let uploading = false;
 
+  // ---------- Tab "File" / "Link spreadsheet" ----------
+  const tabs = document.getElementById("uploadTabs");
+  const paneFile = document.getElementById("uploadPaneFile");
+  const paneLink = document.getElementById("uploadPaneLink");
+  const urlInput = document.getElementById("urlInput");
+  const urlSubmit = document.getElementById("urlSubmit");
+
+  tabs.addEventListener("click", (e) => {
+    const btn = e.target.closest(".upload-tab");
+    if (!btn) return;
+    tabs.querySelectorAll(".upload-tab").forEach((el) => {
+      el.classList.toggle("active", el === btn);
+      el.setAttribute("aria-selected", String(el === btn));
+    });
+    paneFile.hidden = btn.dataset.tab !== "file";
+    paneLink.hidden = btn.dataset.tab !== "link";
+    setStatus("", false); // pesan milik tab sebelumnya dibersihkan
+    if (btn.dataset.tab === "link") urlInput.focus();
+  });
+
+  async function uploadFromUrl() {
+    const url = urlInput.value.trim();
+    if (!url || uploading) return;
+    uploading = true;
+    urlSubmit.disabled = true;
+    setStatus(t("workspace.upload.linkProcessing"), false);
+    try {
+      const res = await fetch("/api/upload-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || t("workspace.err.link"));
+      if (data.duplicate) {
+        setStatus("", false);
+        askOpenExisting(data);
+        return;
+      }
+      setStatus(format(t("dashboard.status.success"), { count: data.sheets.length }), false);
+      if (window.MejaRouter) window.MejaRouter.go(`/workspace/${data.file_id}`);
+      else window.location.href = `/workspace/${data.file_id}`;
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      uploading = false;
+      urlSubmit.disabled = false;
+    }
+  }
+
+  urlSubmit.addEventListener("click", uploadFromUrl);
+  urlInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") uploadFromUrl();
+  });
+
   async function uploadFile(file) {
     if (!file || uploading) return;
     // File di atas batas server Vercel (±4 MB) diunggah lewat Google Drive
@@ -66,7 +121,7 @@
         form.append("file", file);
         const res = await fetch("/api/upload", { method: "POST", body: form });
         data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Upload gagal");
+        if (!res.ok) throw new Error(data.error || t("workspace.err.upload"));
       }
       if (data.duplicate) {
         setStatus("", false);
@@ -126,7 +181,7 @@
     if (!ok) return;
     try {
       const res = await fetch(`/api/files/${f.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Gagal menghapus file");
+      if (!res.ok) throw new Error(t("workspace.err.delete"));
       loadFileList();
     } catch (err) {
       setStatus(err.message, true);
