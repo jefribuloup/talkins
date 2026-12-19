@@ -676,6 +676,16 @@ def update_file_sheets(file_id, sheet_names):
     conn.close()
 
 
+def rename_by_source(session_id, source_key, filename):
+    """Ganti nama tampilan semua salinan dari link sumber yang sama (mis. nama asli spreadsheet)."""
+    conn = get_conn()
+    cur = conn.cursor()
+    cur.execute("UPDATE files SET filename=%s WHERE session_id=%s AND source_key=%s", (filename, session_id, source_key))
+    conn.commit()
+    cur.close()
+    conn.close()
+
+
 def find_duplicate(session_id, content_hash=None, source_key=None):
     """Cari file di sesi ini yang sama dgn yang mau diunggah.
     Cocok kalau isi file identik (content_hash) atau link sumbernya sama (source_key).
