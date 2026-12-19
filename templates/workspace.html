@@ -16,7 +16,7 @@
 {% include "partials/navbar.html" %}
 
 <div class="ws-actions">
-  <button class="btn" id="btnUpload" data-i18n="workspace.btnUpload">+ Unggah file</button>
+  <button class="btn" id="btnUpload" data-i18n="workspace.btnUpload">+ Unggah file/link</button>
   <button class="btn" id="btnReset" data-i18n="workspace.btnReset">Reset ke asli</button>
   <button class="btn" id="btnSlides" data-i18n="workspace.btnSlides">Jadikan slide</button>
   <a class="btn btn-primary" id="btnDownload" href="/api/files/{{ file_id }}/download" data-i18n="workspace.btnDownload">Unduh salinan</a>
@@ -98,7 +98,7 @@
 
 <div class="modal" id="uploadModal">
   <div class="modal-box modal-box-upload">
-    <h3 data-i18n="workspace.upload.title">Unggah file Excel</h3>
+    <h3 data-i18n="workspace.upload.title">Unggah file atau link spreadsheet</h3>
 
     <div class="upload-tabs" id="uploadTabs">
       <button type="button" class="upload-tab active" data-tab="file" data-i18n="workspace.upload.tabFile">File</button>
@@ -125,9 +125,9 @@
       <div class="upload-status" id="wsUrlStatus" role="status" aria-live="polite"></div>
     </div>
 
-    <h4 class="upload-history-title" data-i18n="workspace.upload.historyTitle">File yang pernah diunggah</h4>
+    <h4 class="upload-history-title" data-i18n="workspace.upload.historyTitle">File dan link yang pernah diunggah</h4>
     <div class="filelist-body upload-history-body" id="wsFileHistory">
-      <p class="filelist-empty" data-i18n="dashboard.filelist.empty">Belum ada file. Upload di atas untuk mulai.</p>
+      <p class="filelist-empty" data-i18n="dashboard.filelist.empty">Belum ada data. Unggah file atau tempel link di atas untuk mulai.</p>
     </div>
 
     <button class="btn" id="uploadModalClose" data-i18n="workspace.slide.close">Tutup</button>
