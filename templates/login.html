@@ -267,6 +267,7 @@
       send(1)
         .then(function (r) {
           if (r.ok && r.body.redirect) { goTo(r.body.redirect); return; }
+          if (r.body.detail) console.warn("Login Google gagal di server:", r.body.detail);
           throw r.body.error || "failed";
         })
         .catch(function (e) {
