@@ -2093,11 +2093,17 @@
   async function loadChatHistory() {
     const res = await fetch(api("/chat/history"));
     const rows = await res.json();
+    let question = "";
     rows.forEach((r) => {
       const isUser = r.role === "user";
       const el = appendMessage(isUser ? "user" : "assistant", r.content);
-      if (isUser) addChatActions(el, r.content, r.created_at);
-      else addAnswerTime(el, r.created_at);
+      if (isUser) {
+        question = r.content;
+        addChatActions(el, r.content, r.created_at);
+      } else {
+        addAnswerTime(el, r.created_at);
+        addBotActions(el, question, r.id, r.rating);
+      }
     });
     chatLog.scrollTop = chatLog.scrollHeight;
   }
@@ -2110,11 +2116,13 @@
       start: "Memulai", load: "Memuat data", prepare: "Menyiapkan tabel", think: "Menunggu AI",
       query: "Menghitung data", analyze: "Menganalisis hasil", save: "Menyimpan jawaban",
       done: "Selesai", copy: "Salin pertanyaan", copied: "Tersalin", reload: "Kirim ulang pertanyaan",
+      copyAnswer: "Salin jawaban", listen: "Bacakan jawaban", stop: "Hentikan suara", rate: "Beri nilai", retry: "Coba lagi",
     },
     en: {
       start: "Starting", load: "Loading data", prepare: "Preparing tables", think: "Waiting for AI",
       query: "Calculating", analyze: "Analyzing results", save: "Saving answer",
       done: "Done", copy: "Copy question", copied: "Copied", reload: "Resend question",
+      copyAnswer: "Copy answer", listen: "Read aloud", stop: "Stop audio", rate: "Rate", retry: "Try again",
     },
   };
   const COPY_ICON =
@@ -2159,6 +2167,149 @@
     const next = bubble.nextElementSibling;
     if (next && next.classList.contains("chat-msg-meta")) anchor = next;
     anchor.after(chatTimeElement(value, "chat-msg-meta"));
+  }
+
+  // ----- Tombol di bawah jawaban chatbot: salin, audio, bintang, coba lagi -----
+  const SPEAKER_ICON =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
+    '<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg>';
+  const STOP_ICON =
+    '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+  const STAR_PATH = "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z";
+  const botStyle = document.createElement("style");
+  botStyle.textContent =
+    ".chat-bot-actions{opacity:0;transition:opacity .15s;margin-top:-8px}" +
+    ".chat-bot-actions.show,.chat-bot-actions:focus-within{opacity:1}" +
+    "@media (hover:none){.chat-bot-actions{opacity:1}}" +
+    ".chat-star{width:26px}.chat-star svg{fill:none;stroke:currentColor;stroke-width:1.8}" +
+    ".chat-star.on{color:var(--accent)}.chat-star.on svg{fill:currentColor}" +
+    ".chat-bot-actions .chat-stars{display:flex;align-items:center;margin:0 4px}";
+  document.head.appendChild(botStyle);
+  window.addEventListener("mejadata:pageleave", () => {
+    botStyle.remove();
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  }, { once: true });
+
+  let speakingButton = null;
+
+  function stopSpeaking() {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+    if (speakingButton) {
+      speakingButton.innerHTML = SPEAKER_ICON;
+      speakingButton.title = chatLabel("listen");
+      speakingButton.dataset.action = "listen";
+      speakingButton = null;
+    }
+  }
+
+  // Teks dipecah per kalimat: sebagian browser memotong suara kalau satu ucapan terlalu panjang.
+  function speak(text, button) {
+    const parts = text.replace(/\s+/g, " ").match(/[^.!?;:]+[.!?;:]*\s*/g) || [text];
+    const chunks = [];
+    parts.forEach((part) => {
+      for (let i = 0; i < part.length; i += 180) chunks.push(part.slice(i, i + 180));
+    });
+    speakingButton = button;
+    button.innerHTML = STOP_ICON;
+    button.dataset.action = "stop";
+    button.title = chatLabel("stop");
+    chunks.forEach((chunk, i) => {
+      const u = new SpeechSynthesisUtterance(chunk);
+      u.lang = chatLang() === "en" ? "en-US" : "id-ID";
+      if (i === chunks.length - 1) {
+        u.onend = u.onerror = () => { if (speakingButton === button) stopSpeaking(); };
+      }
+      window.speechSynthesis.speak(u);
+    });
+  }
+
+  function addBotActions(bubble, question, messageId, rating) {
+    const bar = document.createElement("div");
+    bar.className = "chat-actions chat-bot-actions";
+    bar.style.alignSelf = "flex-start";
+
+    const copy = actionButton("copyAnswer", COPY_ICON);
+    copy.addEventListener("click", async () => {
+      try {
+        await copyText(bubble.innerText.trim());
+      } catch (e) {
+        return;
+      }
+      copy.innerHTML = CHECK_ICON;
+      copy.title = chatLabel("copied");
+      setTimeout(() => {
+        copy.innerHTML = COPY_ICON;
+        copy.title = chatLabel("copyAnswer");
+      }, 1500);
+    });
+    bar.appendChild(copy);
+
+    if ("speechSynthesis" in window) {
+      const audio = actionButton("listen", SPEAKER_ICON);
+      audio.addEventListener("click", () => {
+        const wasMine = speakingButton === audio;
+        stopSpeaking();
+        if (!wasMine) speak(bubble.innerText.trim(), audio);
+      });
+      bar.appendChild(audio);
+    }
+
+    if (messageId) {
+      let current = Number(rating) || 0;
+      const stars = document.createElement("div");
+      stars.className = "chat-stars";
+      stars.setAttribute("role", "radiogroup");
+      const paint = (upTo) => stars.querySelectorAll(".chat-star").forEach((b) =>
+        b.classList.toggle("on", Number(b.dataset.n) <= upTo));
+      for (let n = 1; n <= 5; n++) {
+        const star = actionButton("rate", '<svg viewBox="0 0 24 24" width="18" height="18"><path d="' + STAR_PATH + '"/></svg>');
+        star.className += " chat-star";
+        star.dataset.n = String(n);
+        star.title = chatLabel("rate") + " " + n;
+        star.setAttribute("role", "radio");
+        star.addEventListener("mouseenter", () => paint(n));
+        star.addEventListener("click", async () => {
+          const next = current === n ? 0 : n; // ketuk bintang yang sama = hapus nilai
+          const before = current;
+          current = next;
+          paint(current);
+          try {
+            const res = await fetch(api("/chat/rate"), {
+              method: "POST", noLoader: true, headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ message_id: messageId, rating: next }),
+            });
+            if (!res.ok) throw new Error("rate");
+          } catch (e) {
+            current = before; // gagal tersimpan: kembalikan tampilan
+            paint(current);
+          }
+        });
+        stars.appendChild(star);
+      }
+      stars.addEventListener("mouseleave", () => paint(current));
+      paint(current);
+      bar.appendChild(stars);
+    }
+
+    const retry = actionButton("retry", RELOAD_ICON);
+    retry.addEventListener("click", () => {
+      if (question && !chatBusy) requestAnswer(question, bubble, true);
+    });
+    bar.appendChild(retry);
+
+    // muncul saat bubble / deretan tombol disorot (di layar sentuh selalu terlihat)
+    let timer;
+    const show = () => { clearTimeout(timer); bar.classList.add("show"); };
+    const hide = () => { timer = setTimeout(() => bar.classList.remove("show"), 250); };
+    [bubble, bar].forEach((el) => { el.addEventListener("mouseenter", show); el.addEventListener("mouseleave", hide); });
+
+    // taruh setelah keterangan sheet / waktu yang menempel di bubble ini
+    let anchor = bubble;
+    while (anchor.nextElementSibling &&
+      (anchor.nextElementSibling.classList.contains("chat-msg-meta") || anchor.nextElementSibling.classList.contains("chat-actions"))) {
+      anchor = anchor.nextElementSibling;
+    }
+    anchor.after(bar);
   }
 
   // Perbarui semua label tiap 30 detik (timer lama dibersihkan kalau script dimuat ulang oleh router).
@@ -2382,6 +2533,7 @@
       }
       addAnswerTime(bubble);
       if (data.action) addApplyButton(bubble, data.action);
+      addBotActions(bubble, message, data.message_id, 0);
     } catch (err) {
       finish();
       const errorText = t("workspace.chat.errorPrefix") + ": " + err.message;
@@ -2396,6 +2548,7 @@
         bubble.after(note);
       } else {
         bubble.textContent = errorText;
+        addBotActions(bubble, message, null, 0); // salin & coba lagi tetap tersedia
       }
     } finally {
       chatBusy = false;
@@ -2428,7 +2581,7 @@
       opParams.querySelectorAll("[data-k]").forEach((el, i) => { el.value = values[i]; });
     }
     chatLog.querySelectorAll(".chat-action").forEach((btn) => {
-      btn.title = chatLabel(btn.dataset.action);
+      btn.title = chatLabel(btn.dataset.action) + (btn.dataset.n ? " " + btn.dataset.n : "");
       btn.setAttribute("aria-label", btn.title);
     });
     renderGridInfo();
