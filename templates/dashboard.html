@@ -49,7 +49,19 @@
   <div class="upload-status" id="dropzoneStatus" role="status" aria-live="polite"></div>
 
   <section class="filelist" id="file-list">
-    <h2 data-i18n="dashboard.filelist.title">File dan link kamu di sesi ini</h2>
+    <div class="filelist-head">
+      <h2 data-i18n="dashboard.filelist.title">File dan link kamu di sesi ini</h2>
+      <div class="view-toggle" id="viewToggle" role="group" aria-label="Tampilan daftar" hidden>
+        <button type="button" class="view-btn active" data-view="list" aria-pressed="true">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2 3.5h12M2 8h12M2 12.5h12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>
+          <span data-i18n="dashboard.view.list">Daftar</span>
+        </button>
+        <button type="button" class="view-btn" data-view="grid" aria-pressed="false">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9H7v4.5H2.5zM9 9h4.5v4.5H9z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" fill="none"/></svg>
+          <span data-i18n="dashboard.view.grid">Grid</span>
+        </button>
+      </div>
+    </div>
     <div id="fileListBody" class="filelist-body">
       <p class="filelist-empty" data-i18n="dashboard.filelist.empty">Belum ada data. Unggah file atau tempel link di atas untuk mulai.</p>
     </div>
