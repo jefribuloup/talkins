@@ -188,38 +188,98 @@
     }
   }
 
-  async function loadFileList() {
-    try {
-      const res = await fetch("/api/files");
-      const files = await res.json();
-      if (!files.length) {
-        fileListBody.innerHTML = `<p class="filelist-empty">${t("dashboard.filelist.empty")}</p>`;
-        return;
-      }
+  // ---------- Daftar file: tampilan List / Grid ----------
+  const VIEW_KEY = "talkins-file-view";
+  const viewToggle = document.getElementById("viewToggle");
+  let cachedFiles = null;
+  let view = "list";
+  try { view = localStorage.getItem(VIEW_KEY) === "grid" ? "grid" : "list"; } catch (e) { /* abaikan */ }
 
-      fileListBody.innerHTML = "";
-      files.forEach((f) => {
-        const row = document.createElement("div");
-        row.className = "file-row";
-        row.innerHTML = `
+  function badgeFor(f) {
+    if (f.source === "url") return t("dashboard.link.badge");
+    const ext = (String(f.filename).split(".").pop() || "").toUpperCase();
+    return ext.length >= 2 && ext.length <= 4 ? ext : "XLSX";
+  }
+
+  function bindDelete(el, f) {
+    el.querySelector("button").addEventListener("click", (e) => {
+      e.preventDefault();
+      confirmDeleteFile(f);
+    });
+  }
+
+  function renderFileList() {
+    const files = cachedFiles;
+    if (!files) return;
+    if (viewToggle) {
+      viewToggle.hidden = !files.length;
+      viewToggle.setAttribute("aria-label", t("dashboard.view.label"));
+      viewToggle.querySelectorAll(".view-btn").forEach((b) => {
+        const on = b.dataset.view === view;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-pressed", on ? "true" : "false");
+      });
+    }
+    fileListBody.classList.toggle("is-grid", view === "grid");
+    if (!files.length) {
+      fileListBody.innerHTML = `<p class="filelist-empty">${t("dashboard.filelist.empty")}</p>`;
+      return;
+    }
+
+    fileListBody.innerHTML = "";
+    files.forEach((f) => {
+      const meta = format(t("dashboard.filelist.meta"), { count: f.sheet_names.length, date: formatDate(f.uploaded_at) });
+      const el = document.createElement("div");
+      if (view === "grid") {
+        el.className = "file-card";
+        el.innerHTML = `
+          <span class="file-badge${f.source === "url" ? " is-link" : ""}">${escapeHtml(badgeFor(f))}</span>
+          <div class="file-name" title="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</div>
+          <div class="file-meta">${meta}</div>
+          <div class="file-meta file-status">${escapeHtml(f.status)}</div>
+          <div class="file-actions">
+            <a class="btn" href="/workspace/${f.id}">${t("dashboard.filelist.open")}</a>
+            <button class="btn" data-id="${f.id}">${t("dashboard.filelist.delete")}</button>
+          </div>
+        `;
+      } else {
+        el.className = "file-row";
+        el.innerHTML = `
           <div>
             <div class="file-name">${escapeHtml(f.filename)}</div>
-            <div class="file-meta">${format(t("dashboard.filelist.meta"), { count: f.sheet_names.length, date: formatDate(f.uploaded_at) })}</div>
+            <div class="file-meta">${meta}</div>
           </div>
-          <span class="file-meta">${f.status}</span>
+          <span class="file-meta">${escapeHtml(f.status)}</span>
           <a class="btn" href="/workspace/${f.id}">${t("dashboard.filelist.open")}</a>
           <button class="btn" data-id="${f.id}">${t("dashboard.filelist.delete")}</button>
         `;
-        row.querySelector("button").addEventListener("click", (e) => {
-          e.preventDefault();
-          confirmDeleteFile(f);
-        });
-        fileListBody.appendChild(row);
-      });
+      }
+      bindDelete(el, f);
+      fileListBody.appendChild(el);
+    });
+  }
+
+  async function loadFileList() {
+    try {
+      const res = await fetch("/api/files");
+      cachedFiles = await res.json();
+      renderFileList();
     } catch (err) {
       // biarkan tampilan default "belum ada file"
     }
   }
+
+  if (viewToggle) {
+    viewToggle.addEventListener("click", (e) => {
+      const btn = e.target.closest(".view-btn");
+      if (!btn || btn.dataset.view === view) return;
+      view = btn.dataset.view;
+      try { localStorage.setItem(VIEW_KEY, view); } catch (err) { /* abaikan */ }
+      renderFileList();
+    });
+  }
+  // ganti bahasa: gambar ulang dari data yang sudah ada (tanpa fetch lagi)
+  window.addEventListener("mejadata:langchange", renderFileList);
 
   loadFileList();
 })();
