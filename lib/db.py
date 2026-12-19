@@ -5,6 +5,8 @@ dan 'working' (versi yang boleh dimanipulasi user). File lokal user TIDAK PERNAH
 """
 import os
 import json
+import time
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -34,6 +36,7 @@ _SCHEMA_MIGRATIONS = (
     "CREATE TABLE IF NOT EXISTS feedback (id BIGSERIAL PRIMARY KEY, user_id TEXT, kind TEXT NOT NULL, message TEXT NOT NULL, steps TEXT, rating INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT now())",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS formula_columns JSONB NOT NULL DEFAULT '{}'",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS formula_cells JSONB NOT NULL DEFAULT '{}'",
+    "ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS rating SMALLINT",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS row_order_dirty BOOLEAN NOT NULL DEFAULT false",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS column_letters JSONB NOT NULL DEFAULT '{}'",
     "ALTER TABLE sheets ADD COLUMN IF NOT EXISTS original_meta JSONB NOT NULL DEFAULT '{}'",
@@ -80,25 +83,59 @@ _SCHEMA_MIGRATIONS = (
 _schema_ready = False
 
 
+# Kode galat Postgres yang sifatnya sementara: tabel belum ada (DB baru), lock timeout, deadlock.
+# Hanya ini yang membuat migrasi diulang di koneksi berikutnya.
+_RETRYABLE_PGCODES = {"42P01", "55P03", "40001", "40P01"}
+
+
 def _ensure_schema(conn):
+    """Jalankan migrasi ringan, satu per satu (tiap perintah berdiri sendiri).
+    Satu perintah yang gagal permanen (mis. indeks unik terbentur data ganda) tidak lagi
+    menggagalkan semua perintah sesudahnya, dan tidak membuat migrasi diulang di SETIAP koneksi
+    (yang bikin tiap request lambat dan login sering timeout). Kegagalannya dicatat di log."""
     global _schema_ready
+    log = logging.getLogger(__name__)
+    retry = False
     try:
+        conn.autocommit = True
         cur = conn.cursor()
-        cur.execute("SET LOCAL lock_timeout = '3s'")
+        cur.execute("SET lock_timeout = '3s'")
         for stmt in _SCHEMA_MIGRATIONS:
-            cur.execute(stmt)
-        conn.commit()
+            try:
+                cur.execute(stmt)
+            except psycopg2.Error as e:
+                if getattr(e, "pgcode", None) in _RETRYABLE_PGCODES:
+                    retry = True
+                else:
+                    log.error("Migrasi skema dilewati (%s): %s | %s", getattr(e, "pgcode", "?"), stmt[:90].replace("\n", " "), e)
+        cur.execute("RESET lock_timeout")
         cur.close()
-        _schema_ready = True
     except Exception:
-        # tabel belum ada / lock timeout -> coba lagi di koneksi berikutnya
-        conn.rollback()
+        retry = True
+        log.exception("Migrasi skema gagal")
+    finally:
+        try:
+            conn.autocommit = False
+        except Exception:
+            pass
+    if not retry:
+        _schema_ready = True
 
 
 def get_conn():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL / POSTGRES_URL belum di-set di environment variable")
-    conn = psycopg2.connect(DATABASE_URL, sslmode="require")
+    # Neon (scale-to-zero) kadang menolak/memutus koneksi pertama: coba lagi sebentar sebelum menyerah
+    last_err = None
+    for attempt in range(3):
+        try:
+            conn = psycopg2.connect(DATABASE_URL, sslmode="require", connect_timeout=8)
+            break
+        except psycopg2.OperationalError as e:
+            last_err = e
+            time.sleep(0.4 * (attempt + 1))
+    else:
+        raise last_err
     if not _schema_ready:
         _ensure_schema(conn)
     return conn
@@ -150,6 +187,8 @@ def init_db():
             content TEXT NOT NULL,
             created_at TIMESTAMPTZ NOT NULL DEFAULT now()
         );
+
+        ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS rating SMALLINT;
 
         CREATE INDEX IF NOT EXISTS idx_files_session ON files(session_id);
         CREATE INDEX IF NOT EXISTS idx_chat_file ON chat_messages(file_id, created_at);
@@ -1088,15 +1127,20 @@ def list_sheet_names(file_id):
 # ---------- Chat history ----------
 
 def save_chat_message(session_id, file_id, role, content):
+    """Simpan satu pesan chat; return id-nya (dipakai untuk rating jawaban)."""
     conn = get_conn()
-    cur = conn.cursor()
-    cur.execute(
-        "INSERT INTO chat_messages (session_id, file_id, role, content) VALUES (%s,%s,%s,%s)",
-        (session_id, file_id, role, content),
-    )
-    conn.commit()
-    cur.close()
-    conn.close()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO chat_messages (session_id, file_id, role, content) VALUES (%s,%s,%s,%s) RETURNING id",
+            (session_id, file_id, role, content),
+        )
+        message_id = cur.fetchone()[0]
+        conn.commit()
+        cur.close()
+        return message_id
+    finally:
+        conn.close()
 
 
 def get_chat_history(session_id, file_id, limit=50):
@@ -1104,8 +1148,8 @@ def get_chat_history(session_id, file_id, limit=50):
     cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     cur.execute(
         # ambil N pesan TERBARU, lalu urutkan lagi dari lama ke baru
-        "SELECT role, content, created_at FROM ("
-        "  SELECT id, role, content, created_at FROM chat_messages "
+        "SELECT id, role, content, rating, created_at FROM ("
+        "  SELECT id, role, content, rating, created_at FROM chat_messages "
         "  WHERE session_id=%s AND file_id=%s ORDER BY created_at DESC, id DESC LIMIT %s"
         ") AS latest ORDER BY created_at ASC, id ASC",
         (session_id, file_id, limit),
@@ -1114,6 +1158,23 @@ def get_chat_history(session_id, file_id, limit=50):
     cur.close()
     conn.close()
     return [dict(r, created_at=r["created_at"].isoformat()) for r in rows]
+
+
+def set_chat_rating(session_id, file_id, message_id, rating):
+    """Beri bintang 1-5 pada jawaban asisten milik sesi ini; rating None/0 = hapus. Return True bila tersimpan."""
+    conn = get_conn()
+    try:
+        cur = conn.cursor()
+        cur.execute(
+            "UPDATE chat_messages SET rating=%s WHERE id=%s AND session_id=%s AND file_id=%s AND role='assistant'",
+            (rating or None, message_id, session_id, file_id),
+        )
+        updated = cur.rowcount == 1
+        conn.commit()
+        cur.close()
+        return updated
+    finally:
+        conn.close()
 
 
 # ---------- Statistik pengguna (halaman admin /doktordum) ----------
