@@ -658,6 +658,25 @@ def apply_chat_action(file_id):
     return jsonify(result)
 
 
+@app.route("/api/files/<file_id>/chat/rate", methods=["POST"])
+def rate_chat_message(file_id):
+    """Beri bintang 1-5 pada jawaban asisten (0 = hapus). Body: {"message_id": 12, "rating": 4}."""
+    blocked = guard.guard("edit")
+    if blocked:
+        return blocked
+    body = request.get_json(silent=True) or {}
+    try:
+        message_id = int(body.get("message_id"))
+        rating = int(body.get("rating"))
+    except (TypeError, ValueError):
+        return jsonify({"error": "Penilaian tidak valid."}), 400
+    if not 0 <= rating <= 5:
+        return jsonify({"error": "Penilaian tidak valid."}), 400
+    if not db.set_chat_rating(session["session_id"], file_id, message_id, rating):
+        return jsonify({"error": "Jawaban tidak ditemukan."}), 404
+    return jsonify({"ok": True, "rating": rating or None})
+
+
 @app.route("/api/files/<file_id>/chat/history", methods=["GET"])
 def chat_history(file_id):
     session_id = session["session_id"]
