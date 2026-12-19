@@ -21,6 +21,7 @@ Yang diubah hanya salinan kerja di server; file di komputer maupun spreadsheet o
 - Ubah data atau buat kolom baru lewat chat (pratinjau dulu, lalu **Terapkan**)
 - Indikator progres, salin, dan kirim ulang pertanyaan
 - Hanya menjawab seputar isi file atau spreadsheet yang dimasukkan
+- Bahasa awal otomatis menurut negara pengunjung (Indonesia → Indonesia, negara lain → English); bisa diganti lewat tombol ID/EN
 
 **Olah data**
 - Tampilan seperti Excel dan edit sel, termasuk rumus
