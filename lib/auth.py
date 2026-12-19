@@ -28,6 +28,8 @@ import logging
 import re
 from datetime import datetime, timezone
 import secrets
+import sys
+import traceback
 import uuid
 from urllib.parse import urlencode, urlparse
 
@@ -166,11 +168,22 @@ def _json_error(code, status, **extra):
     return jsonify(dict(error=code, **extra)), status
 
 
+def _report(message):
+    """Catat galat + traceback langsung ke stderr (tampil di Vercel Logs) dan simpan nama galatnya
+    di request supaya ikut dikirim ke browser sebagai `detail` (hanya nama kelas, tanpa data)."""
+    exc = sys.exc_info()[1]
+    request._login_detail = type(exc).__name__ if exc else None
+    print("[auth] " + message + "\n" + traceback.format_exc(), file=sys.stderr, flush=True)
+
+
 def _google_finish(profile, mode="register"):
     """Selesaikan masuk/daftar dari profil Google yang sudah terverifikasi (userinfo).
     Akun dibuat bila belum ada. Mengembalikan (kode_error | None, is_new)."""
     sub, email = profile.get("sub"), (profile.get("email") or "").lower()
     if not sub or not email:
+        request._login_detail = "profile_incomplete"
+        print("[auth] profil Google tanpa sub/email; field yang ada: " + ",".join(sorted(map(str, profile.keys()))),
+              file=sys.stderr, flush=True)
         return "failed", False
     if not profile.get("email_verified"):
         return "email_unverified", False
@@ -194,7 +207,7 @@ def _google_finish(profile, mode="register"):
         _login(user, adopt_from=session.get("session_id"), notice="registered" if is_new else "login")
     except Exception:
         # tanpa log ini penyebab login gagal tidak terlihat di Vercel (hanya "500")
-        logging.getLogger(__name__).exception("Login Google gagal")
+        _report("Login Google gagal")
         return "failed", False
     return None, is_new
 
@@ -640,12 +653,15 @@ def register_routes(app):
         if profile.get("iss") not in GOOGLE_ISSUERS:
             return _json_error("failed", 401)
 
-        code_err, is_new = _google_finish(profile, _mode(data.get("mode")))
+        try:
+            code_err, is_new = _google_finish(profile, _mode(data.get("mode")))
+        except Exception:  # jaring pengaman: apa pun yang lolos tetap tercatat dan dijawab JSON
+            _report("One Tap: galat tak terduga")
+            return _json_error("failed", 500, detail=getattr(request, "_login_detail", None))
         if code_err:
-            return _json_error(
-                code_err,
-                403 if code_err in ("email_unverified", "not_registered") else 409 if code_err == "email_manual" else 500,
-            )
+            status = 403 if code_err in ("email_unverified", "not_registered") else 409 if code_err == "email_manual" else 500
+            extra = {"detail": getattr(request, "_login_detail", None)} if status == 500 else {}
+            return _json_error(code_err, status, **extra)
         return jsonify({
             "ok": True,
             "is_new": is_new,
