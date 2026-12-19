@@ -136,6 +136,27 @@ CSP = "; ".join([
 ])
 
 
+def _visitor_country():
+    """Kode negara 2 huruf dari header edge (Vercel / Cloudflare); None bila tidak ada. IP tidak disimpan."""
+    for name in ("X-Vercel-IP-Country", "CF-IPCountry"):
+        code = request.headers.get(name, "").strip().upper()
+        if len(code) == 2 and code.isalpha() and code not in ("XX", "T1"):
+            return code
+    return None
+
+
+@app.after_request
+def add_geo_cookie(resp):
+    """Cookie `tk_geo` (kode negara) dibaca i18n.js untuk bahasa awal: Indonesia -> id, lainnya -> en.
+    Hanya dipakai kalau pengunjung belum memilih bahasa sendiri lewat tombol ID/EN."""
+    if resp.mimetype == "text/html" and request.method == "GET":
+        country = _visitor_country()
+        if country and request.cookies.get("tk_geo") != country:
+            resp.set_cookie("tk_geo", country, max_age=30 * 24 * 3600, path="/", samesite="Lax",
+                            secure=request.is_secure or request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() == "https")
+    return resp
+
+
 @app.after_request
 def add_security_headers(resp):
     h = resp.headers
