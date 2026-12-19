@@ -89,35 +89,45 @@ _RETRYABLE_PGCODES = {"42P01", "55P03", "40001", "40P01"}
 
 
 def _ensure_schema(conn):
-    """Jalankan migrasi ringan, satu per satu (tiap perintah berdiri sendiri).
-    Satu perintah yang gagal permanen (mis. indeks unik terbentur data ganda) tidak lagi
-    menggagalkan semua perintah sesudahnya, dan tidak membuat migrasi diulang di SETIAP koneksi
-    (yang bikin tiap request lambat dan login sering timeout). Kegagalannya dicatat di log."""
+    """Jalankan migrasi ringan. Jalur cepat: semua dalam satu transaksi (SET LOCAL, aman untuk pooler Neon).
+    Kalau gagal PERMANEN (mis. indeks unik terbentur data ganda), diulang per perintah supaya satu
+    perintah rusak tidak memblokir sisanya dan migrasi tidak diulang di setiap koneksi. Gagal sementara
+    (tabel belum ada / lock timeout) -> dicoba lagi di koneksi berikutnya. Kegagalan dicatat di log."""
     global _schema_ready
     log = logging.getLogger(__name__)
-    retry = False
     try:
-        conn.autocommit = True
         cur = conn.cursor()
-        cur.execute("SET lock_timeout = '3s'")
+        cur.execute("SET LOCAL lock_timeout = '3s'")
         for stmt in _SCHEMA_MIGRATIONS:
-            try:
-                cur.execute(stmt)
-            except psycopg2.Error as e:
-                if getattr(e, "pgcode", None) in _RETRYABLE_PGCODES:
-                    retry = True
-                else:
-                    log.error("Migrasi skema dilewati (%s): %s | %s", getattr(e, "pgcode", "?"), stmt[:90].replace("\n", " "), e)
-        cur.execute("RESET lock_timeout")
+            cur.execute(stmt)
+        conn.commit()
         cur.close()
+        _schema_ready = True
+        return
+    except psycopg2.Error as e:
+        conn.rollback()
+        if getattr(e, "pgcode", None) in _RETRYABLE_PGCODES:
+            return  # coba lagi di koneksi berikutnya
     except Exception:
-        retry = True
+        conn.rollback()
         log.exception("Migrasi skema gagal")
-    finally:
+        return
+
+    retry = False
+    for stmt in _SCHEMA_MIGRATIONS:
         try:
-            conn.autocommit = False
-        except Exception:
-            pass
+            cur = conn.cursor()
+            cur.execute("SET LOCAL lock_timeout = '3s'")
+            cur.execute(stmt)
+            conn.commit()
+            cur.close()
+        except psycopg2.Error as e:
+            conn.rollback()
+            if getattr(e, "pgcode", None) in _RETRYABLE_PGCODES:
+                retry = True
+            else:
+                log.error("Migrasi skema dilewati (%s): %s | %s", getattr(e, "pgcode", "?"),
+                          stmt[:90].replace("\n", " "), str(e).splitlines()[0] if str(e) else "")
     if not retry:
         _schema_ready = True
 
