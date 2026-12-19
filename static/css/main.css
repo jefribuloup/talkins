@@ -570,6 +570,48 @@ a { color: inherit; }
 
 .filelist-body { border-top: 1px solid var(--grid-line); }
 
+/* Judul daftar + tombol List/Grid */
+.filelist-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.filelist-head h2 { margin: 0; }
+.filelist-head [hidden] { display: none; }
+.view-toggle { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.view-btn {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 36px;
+  font-family: var(--font-mono); font-size: 12.5px; padding: 6px 12px;
+  color: var(--text-muted); background: var(--panel); border: 1px solid var(--grid-line); cursor: pointer;
+}
+.view-btn:hover { color: var(--text); }
+.view-btn.active { color: var(--accent); background: var(--panel-raised); border-color: var(--accent-dim); }
+.view-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Tampilan grid: kartu per file/link */
+.filelist-body.is-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; padding-top: 18px;
+}
+.file-card {
+  display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px;
+  background: var(--panel); border: 1px solid var(--grid-line); font-size: 14px;
+}
+.file-card:hover { border-color: var(--accent-dim); }
+.file-card .file-name {
+  font-weight: 500; overflow-wrap: anywhere; display: -webkit-box;
+  -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.8em; line-height: 1.4;
+}
+.file-card .file-meta { font-family: var(--font-mono); font-size: 12.5px; color: var(--text-muted); }
+.file-badge {
+  align-self: flex-start; margin-bottom: 6px; padding: 3px 9px; font-family: var(--font-mono);
+  font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--positive);
+  background: color-mix(in srgb, var(--positive) 12%, transparent); border: 1px solid color-mix(in srgb, var(--positive) 35%, transparent);
+}
+.file-badge.is-link { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); border-color: var(--accent-dim); }
+.file-actions { display: flex; gap: 8px; margin-top: auto; padding-top: 10px; }
+.file-actions .btn {
+  flex: 1; min-height: 38px; display: inline-flex; align-items: center; justify-content: center;
+  font-family: var(--font-mono); font-size: 12.5px; background: transparent; border: 1px solid var(--grid-line);
+  color: var(--text); text-decoration: none; cursor: pointer;
+}
+.file-actions .btn:hover { border-color: var(--accent); color: var(--accent); }
+
 .file-row {
   display: grid;
   grid-template-columns: 1fr auto auto auto;
@@ -936,6 +978,8 @@ body > main { width: 100%; min-width: 0; box-sizing: border-box; }
   .filelist-body .file-row { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
   .filelist-body .file-row > div { grid-column: 1 / -1; }
   .filelist-body .file-row .btn { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; }
+  .filelist-body.is-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .file-card { padding: 12px; }
 }
 @media (max-width: 400px) {
   .navbar { padding-left: 10px; padding-right: 10px; }
@@ -991,3 +1035,6 @@ body > main { width: 100%; min-width: 0; box-sizing: border-box; }
 @media (max-width: 639.98px) {
   .upload-link-box { min-height: 200px; padding: 16px; }
 }
+
+/* HP sangat sempit: grid 1 kolom, tombol List/Grid hanya ikon (setelah aturan 639px agar menang) */
+@media (max-width: 400px) { .filelist-body.is-grid { grid-template-columns: minmax(0, 1fr); } .view-btn span { display: none; } }
