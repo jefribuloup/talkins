@@ -14,6 +14,7 @@ Yang diubah hanya salinan kerja di server; file di komputer maupun spreadsheet o
 - File besar lewat Google Drive (maks. 30 MB, dapat diubah)
 - Upload langsung di Vercel maks. 4 MB
 - Deteksi file atau link yang sudah pernah dimasukkan
+- Daftar file dan link di dashboard bisa ditampilkan sebagai **List** atau **Grid** (pilihan diingat di peramban)
 
 **Chat dengan data**
 - AI menyusun query SQL yang dijalankan di server (DuckDB) pada seluruh baris
