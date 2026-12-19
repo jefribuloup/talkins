@@ -1,6 +1,15 @@
 (function () {
   const STORAGE_KEY = "meja-data-lang";
 
+  // Bahasa awal menurut negara pengunjung (cookie tk_geo dari server): Indonesia -> id, negara lain -> en.
+  // Hanya berlaku kalau pengunjung belum memilih bahasa sendiri lewat tombol ID/EN.
+  try {
+    if (!localStorage.getItem(STORAGE_KEY)) {
+      const geo = document.cookie.match(/(?:^|;\s*)tk_geo=([A-Za-z]{2})/);
+      if (geo) localStorage.setItem(STORAGE_KEY, geo[1].toUpperCase() === "ID" ? "id" : "en");
+    }
+  } catch (e) { /* penyimpanan lokal diblokir: pakai bawaan */ }
+
   const DICT = {
     id: {
       "feedback.drop": "Seret gambar ke sini, atau klik untuk memilih",
