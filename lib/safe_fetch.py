@@ -140,8 +140,9 @@ class _GuardedAdapter(HTTPAdapter):
         self.poolmanager.pool_classes_by_scheme = {"http": _GuardedHTTPPool, "https": _GuardedHTTPSPool}
 
 
-def fetch_public_url(url, max_bytes=None):
-    """Unduh isi `url` (maks. max_bytes). Return (bytes, url_akhir). Raise ValueError berpesan ramah."""
+def fetch_public_url(url, max_bytes=None, with_headers=False):
+    """Unduh isi `url` (maks. max_bytes). Return (bytes, url_akhir); dengan with_headers=True return
+    (bytes, url_akhir, header_respons). Raise ValueError berpesan ramah."""
     max_bytes = max_bytes or url_max_mb() * 1024 * 1024
     too_big = f"File dari link terlalu besar (maksimal {max_bytes // (1024 * 1024) or 1} MB)."
     deadline = time.monotonic() + TOTAL_TIMEOUT
@@ -193,6 +194,8 @@ def fetch_public_url(url, max_bytes=None):
                 chunks.append(chunk)
         except requests.RequestException:
             raise ValueError("Unduhan dari link terputus. Coba lagi sebentar lagi.")
+        if with_headers:
+            return b"".join(chunks), current, dict(resp.headers)
         return b"".join(chunks), current
     finally:
         if resp is not None:
