@@ -249,13 +249,22 @@
       goRegister.hidden = true;
       btnBox.style.opacity = "0.5";
       btnBox.style.pointerEvents = "none";
-      fetch("/auth/google/onetap", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-        body: JSON.stringify({ credential: resp.credential, next: nextUrl, mode: mode }),
-      })
-        .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, body: j }; }); })
+      var payload = JSON.stringify({ credential: resp.credential, next: nextUrl, mode: mode });
+      function send(retriesLeft) {
+        return fetch("/auth/google/onetap", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+          body: payload,
+        }).then(function (res) {
+          // Galat sementara di server (mis. database baru bangun): token Google masih berlaku, ulangi sekali
+          if (res.status >= 500 && retriesLeft > 0) {
+            return new Promise(function (ok) { setTimeout(ok, 1200); }).then(function () { return send(retriesLeft - 1); });
+          }
+          return res.json().then(function (j) { return { ok: res.ok, body: j }; });
+        });
+      }
+      send(1)
         .then(function (r) {
           if (r.ok && r.body.redirect) { goTo(r.body.redirect); return; }
           throw r.body.error || "failed";
