@@ -10,6 +10,7 @@ import hashlib
 import json
 import bisect
 import uuid
+from urllib.parse import unquote
 import math
 import datetime
 
@@ -243,6 +244,37 @@ def _resolve_spreadsheet_url(url: str):
     return url, name
 
 
+_PLACEHOLDER_NAME_RE = re.compile(r"^google-sheet-[A-Za-z0-9_-]+\.xlsx$")
+
+
+def _name_from_disposition(headers):
+    """Nama file dari header Content-Disposition (Google Sheets mengirim judul spreadsheet di sini),
+    tanpa ekstensi Excel. None bila tidak ada / tidak layak."""
+    value = ""
+    for k, v in (headers or {}).items():
+        if str(k).lower() == "content-disposition":
+            value = str(v)
+            break
+    if not value:
+        return None
+    name = None
+    m = re.search(r"filename\*\s*=\s*([\w.-]+)'[^']*'([^;]+)", value, re.I)  # RFC 5987: UTF-8''Hospital%20Dataset.xlsx
+    if m:
+        try:
+            name = unquote(m.group(2).strip().strip('"'), encoding=m.group(1), errors="replace")
+        except LookupError:
+            name = unquote(m.group(2).strip().strip('"'), errors="replace")
+    if not name:
+        m = re.search(r'filename\s*=\s*"([^"]*)"', value, re.I) or re.search(r"filename\s*=\s*([^;\s]+)", value, re.I)
+        if m:
+            name = m.group(1)
+    if not name:
+        return None
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).replace("\\", "/").split("/")[-1].strip()
+    name = re.sub(r"\.(xlsx|xlsm|xls)$", "", name, flags=re.I).strip()
+    return name[:120] or None
+
+
 def ingest_from_url(url, session_id):
     if not url or not url.strip().lower().startswith(("http://", "https://")):
         raise ValueError("Link tidak valid")
@@ -252,13 +284,29 @@ def ingest_from_url(url, session_id):
     # Link yang sama sudah pernah diproses di sesi ini -> jangan unduh & buat salinan lagi
     dup = db.find_duplicate(session_id, source_key=fetch_url)
     if dup:
+        # Link lama yang masih bernama "google-sheet-<id>.xlsx": ambil judul aslinya sekali, lalu simpan
+        if _GOOGLE_SHEET_ID_RE.search(url) and _PLACEHOLDER_NAME_RE.match(dup.get("filename") or ""):
+            try:
+                _c, _u, hdrs = safe_fetch.fetch_public_url(fetch_url, with_headers=True)
+                title = _name_from_disposition(hdrs)
+                if title:
+                    db.rename_by_source(session_id, fetch_url, title)
+                    dup["filename"] = title
+            except Exception:
+                pass  # nama lama tetap dipakai
         return _duplicate_response(dup)
 
     # Unduh lewat safe_fetch: hanya alamat publik (anti-SSRF), redirect diperiksa tiap hop,
     # ukuran dibatasi (URL_MAX_MB, default 20) dan dibaca bertahap. Galat berupa ValueError ramah.
-    content, _final_url = safe_fetch.fetch_public_url(fetch_url)
+    content, _final_url, headers = safe_fetch.fetch_public_url(fetch_url, with_headers=True)
 
-    return _ingest_bytes(content, filename, session_id, source="url", source_key=fetch_url)
+    # Link Google Sheets: tampilkan judul spreadsheet-nya (mis. "Hospital Dataset"), bukan google-sheet-<id>.xlsx.
+    # `filename` tetap dipakai internal untuk memilih pembaca file; nama tampilan dikirim terpisah.
+    display = None
+    title = _name_from_disposition(headers)
+    if title:
+        display = title if _GOOGLE_SHEET_ID_RE.search(url) else title + os.path.splitext(filename)[1]
+    return _ingest_bytes(content, filename, session_id, source="url", source_key=fetch_url, display_name=display)
 
 
 # ---------- Ingest dari Google Drive (untuk file > batas body Vercel ±4,5 MB) ----------
@@ -369,7 +417,7 @@ def _duplicate_response(dup):
     }
 
 
-def _ingest_bytes(raw_bytes, filename, session_id, source="upload", source_key=None):
+def _ingest_bytes(raw_bytes, filename, session_id, source="upload", source_key=None, display_name=None):
     # Cegah dobel: isi file identik (SHA-256) dgn yang sudah ada di sesi ini
     content_hash = hashlib.sha256(raw_bytes).hexdigest()
     dup = db.find_duplicate(session_id, content_hash=content_hash, source_key=source_key)
@@ -394,7 +442,7 @@ def _ingest_bytes(raw_bytes, filename, session_id, source="upload", source_key=N
     if len(xls.sheet_names) > MAX_SHEETS:
         raise ValueError(f"File punya {len(xls.sheet_names)} sheet (maksimal {MAX_SHEETS}). Kurangi jumlah sheet lalu unggah lagi.")
     file_id = str(uuid.uuid4())
-    db.create_file(file_id, session_id, filename, [], source=source,
+    db.create_file(file_id, session_id, display_name or filename, [], source=source,
                    content_hash=content_hash, source_key=source_key)
 
     sheet_names = []
@@ -427,7 +475,7 @@ def _ingest_bytes(raw_bytes, filename, session_id, source="upload", source_key=N
     db.update_file_sheets(file_id, sheet_names)
     return {
         "file_id": file_id,
-        "filename": filename,
+        "filename": display_name or filename,
         "sheets": sheet_names,
         "source": source,
     }
