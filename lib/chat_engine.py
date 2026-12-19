@@ -728,9 +728,10 @@ def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=Fa
 
     report(95, "save")
     db.save_chat_message(session_id, file_id, "user", message)
-    db.save_chat_message(session_id, file_id, "assistant", answer)
+    answer_id = db.save_chat_message(session_id, file_id, "assistant", answer)
 
-    out = {"answer": answer, "provider": provider_used, "sheets_used": relevant_sheets}
+    # message_id dipakai tombol rating bintang di bawah jawaban
+    out = {"answer": answer, "provider": provider_used, "sheets_used": relevant_sheets, "message_id": answer_id}
     if off_topic:
         out["off_topic"] = True
     elif command:
