@@ -137,7 +137,11 @@ def _login(user, adopt_from, notice=None):
     Keluar (logout) sengaja tanpa notifikasi."""
     sid = _user_session_id(user["id"])
     if adopt_from and not str(adopt_from).startswith("user:"):
-        db.adopt_session(adopt_from, sid)  # file & chat tamu -> akun
+        try:
+            db.adopt_session(adopt_from, sid)  # file & chat tamu -> akun
+        except Exception:
+            # memindahkan data tamu tidak boleh menggagalkan login; data tamu tetap aman di sesinya
+            logging.getLogger(__name__).exception("Gagal memindahkan data tamu ke akun")
     session.clear()  # buang state lama (cegah session fixation)
     session.permanent = True
     session["user_id"] = user["id"]
@@ -189,6 +193,8 @@ def _google_finish(profile, mode="register"):
         is_new = bool(user.get("is_new"))
         _login(user, adopt_from=session.get("session_id"), notice="registered" if is_new else "login")
     except Exception:
+        # tanpa log ini penyebab login gagal tidak terlihat di Vercel (hanya "500")
+        logging.getLogger(__name__).exception("Login Google gagal")
         return "failed", False
     return None, is_new
 
