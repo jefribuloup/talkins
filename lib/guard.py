@@ -37,7 +37,12 @@ def ai_enabled():
 # jenis -> {"user": (per_menit, per_hari), "ip": (per_menit, per_hari)}
 # Nilai awal sengaja longgar untuk IP (satu kampus/kantor bisa berbagi satu IP lewat NAT).
 _DEFAULTS = {
-    "chat": {"user": (8, 150), "ip": (60, 2000)},
+    # [MODE-UJI-COBA] Masa uji coba gratis untuk pengguna baru dari berbagai negara: batas chat per akun
+    # per menit dilonggarkan menjadi 30 (batas harian 150 tetap).
+    "chat": {"user": (30, 150), "ip": (60, 2000)},
+    # [BATAS-SEMULA] Kembalikan baris di bawah ini (dan hapus baris [MODE-UJI-COBA] di atas) saat layanan
+    # sudah berbayar. Semula: 8 per menit dan 150 per hari per akun.
+    # "chat": {"user": (8, 150), "ip": (60, 2000)},
     "polish": {"user": (3, 30), "ip": (20, 300)},
     "upload": {"user": (6, 60), "ip": (30, 600)},
     "heavy": {"user": (30, 0), "ip": (120, 0)},          # rekap, ekspor slide/pptx, unduh salinan
