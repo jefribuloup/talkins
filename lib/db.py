@@ -84,6 +84,11 @@ _SCHEMA_MIGRATIONS = (
     # Pendaftaran manual yang menunggu klik tautan verifikasi email (akun baru dibuat setelah diverifikasi)
     "CREATE TABLE IF NOT EXISTS pending_registrations (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL)",
     "CREATE INDEX IF NOT EXISTS idx_pending_reg_email ON pending_registrations(lower(email))",
+    # pendaftar Google juga wajib klik tautan email: tanpa username/kata sandi, dengan identitas Google
+    "ALTER TABLE pending_registrations ADD COLUMN IF NOT EXISTS google_sub TEXT",
+    "ALTER TABLE pending_registrations ADD COLUMN IF NOT EXISTS picture TEXT",
+    "ALTER TABLE pending_registrations ALTER COLUMN username DROP NOT NULL",
+    "ALTER TABLE pending_registrations ALTER COLUMN password_hash DROP NOT NULL",
 )
 _schema_ready = False
 
@@ -403,6 +408,10 @@ def init_db():
         CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires_at TIMESTAMPTZ NOT NULL);
         CREATE TABLE IF NOT EXISTS pending_registrations (token_hash TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL, email TEXT NOT NULL, password_hash TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now(), expires_at TIMESTAMPTZ NOT NULL);
         CREATE INDEX IF NOT EXISTS idx_pending_reg_email ON pending_registrations(lower(email));
+        ALTER TABLE pending_registrations ADD COLUMN IF NOT EXISTS google_sub TEXT;
+        ALTER TABLE pending_registrations ADD COLUMN IF NOT EXISTS picture TEXT;
+        ALTER TABLE pending_registrations ALTER COLUMN username DROP NOT NULL;
+        ALTER TABLE pending_registrations ALTER COLUMN password_hash DROP NOT NULL;
         """
     )
     conn.commit()
@@ -576,7 +585,7 @@ def create_manual_user(username, name, email, password_hash):
     return dict(row) if row else None
 
 
-def create_pending_registration(token_hash, username, name, email, password_hash, minutes):
+def create_pending_registration(token_hash, username, name, email, password_hash, minutes, google_sub=None, picture=None):
     """Simpan pendaftaran yang menunggu verifikasi email. Data lama untuk email yang sama (dan yang
     sudah kedaluwarsa) dibuang, jadi mendaftar ulang = tautan lama mati dan tautan baru berlaku."""
     conn = get_conn()
@@ -584,9 +593,9 @@ def create_pending_registration(token_hash, username, name, email, password_hash
         cur = conn.cursor()
         cur.execute("DELETE FROM pending_registrations WHERE lower(email)=%s OR expires_at < now()", (email.lower(),))
         cur.execute(
-            "INSERT INTO pending_registrations (token_hash, username, name, email, password_hash, expires_at) "
-            "VALUES (%s,%s,%s,%s,%s, now() + make_interval(mins => %s))",
-            (token_hash, username, name, email, password_hash, minutes),
+            "INSERT INTO pending_registrations (token_hash, username, name, email, password_hash, google_sub, picture, expires_at) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s, now() + make_interval(mins => %s))",
+            (token_hash, username, name, email, password_hash, google_sub, picture, minutes),
         )
         conn.commit()
         cur.close()
@@ -630,13 +639,15 @@ def complete_pending_registration(token_hash):
         cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
         cur.execute(
             "DELETE FROM pending_registrations WHERE token_hash=%s AND expires_at > now() "
-            "RETURNING username, name, email, password_hash",
+            "RETURNING username, name, email, password_hash, google_sub, picture",
             (token_hash,),
         )
         p = cur.fetchone()
         if not p:
             conn.commit()
             return None, "token_invalid"
+        if p["google_sub"]:
+            return _complete_google_registration(conn, cur, p)
         cur.execute("SELECT 1 FROM users WHERE username=%s", (p["username"],))
         if cur.fetchone():
             conn.commit()
@@ -665,6 +676,23 @@ def complete_pending_registration(token_hash):
         return (dict(user), None) if user else (None, "username_taken")
     finally:
         conn.close()
+
+
+def _complete_google_registration(conn, cur, p):
+    """Akun Google dibuat HANYA setelah tautan email diklik. Akun dengan `sub` yang sama dipakai ulang."""
+    cur.execute(
+        "SELECT 1 FROM users WHERE lower(email)=%s AND google_sub IS DISTINCT FROM %s "
+        "AND password_hash IS NOT NULL AND password_hash NOT LIKE '!%%' LIMIT 1",
+        (p["email"].lower(), p["google_sub"]),
+    )
+    if cur.fetchone():
+        conn.commit()
+        return None, "email_taken"
+    conn.commit()
+    cur.close()
+    conn.close()
+    user = upsert_user(p["google_sub"], p["email"], p["name"], p["picture"])
+    return {k: user.get(k) for k in ("id", "username", "email", "name", "picture")}, None
 
 
 def get_user_for_login(identifier):
