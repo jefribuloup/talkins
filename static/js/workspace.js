@@ -2045,10 +2045,14 @@
     drop_column: () => `<input data-k="columns" placeholder="${t("workspace.param.dropColumns")}">`,
   };
 
-  opAction.addEventListener("change", () => {
-    const builder = PARAM_FORMS[opAction.value];
-    opParams.innerHTML = builder ? builder() : "";
-  });
+  // [DINONAKTIFKAN] dropdown aksi + tombol Terapkan disembunyikan di workspace.html; kode di bawah
+  // tetap ada tapi hanya jalan kalau elemennya ada (opAction / opParams / opApply).
+  if (opAction && opParams) {
+    opAction.addEventListener("change", () => {
+      const builder = PARAM_FORMS[opAction.value];
+      opParams.innerHTML = builder ? builder() : "";
+    });
+  }
 
   function collectParams() {
     const out = {};
@@ -2062,7 +2066,7 @@
     return out;
   }
 
-  opApply.addEventListener("click", async () => {
+  if (opAction && opParams && opApply) opApply.addEventListener("click", async () => {
     const action = opAction.value;
     if (!action || !state.sheet) return;
     const op = { action, sheet: state.sheet, ...collectParams() };
@@ -2604,7 +2608,7 @@
     chatLog.querySelectorAll(".chat-thinking").forEach(renderProgress);
     chatLog.querySelectorAll(".chat-time").forEach(renderChatTime);
     chatLog.querySelectorAll(".chat-apply").forEach(renderApply);
-    if (PARAM_FORMS[opAction.value]) {
+    if (opAction && opParams && PARAM_FORMS[opAction.value]) {
       const values = [...opParams.querySelectorAll("[data-k]")].map((el) => el.value);
       opParams.innerHTML = PARAM_FORMS[opAction.value]();
       opParams.querySelectorAll("[data-k]").forEach((el, i) => { el.value = values[i]; });
