@@ -5,6 +5,9 @@ dan 'working' (versi yang boleh dimanipulasi user). File lokal user TIDAK PERNAH
 """
 import os
 import json
+import hashlib
+import threading
+from collections import OrderedDict
 import time
 import logging
 import uuid
@@ -92,6 +95,39 @@ _RETRYABLE_PGCODES = {"42P01", "55P03", "40001", "40P01"}
 
 _initializing = False  # cegah init_db() memanggil dirinya sendiri lewat get_conn()
 
+# Penanda versi skema: daftar migrasi di-hash, dan hash terakhir yang sukses disimpan di tabel
+# schema_version. Server baru yang "bangun" (cold start) cukup membaca 1 baris itu, bukan menjalankan
+# puluhan perintah ALTER/CREATE yang menyentuh database (dan menahannya tetap menyala).
+_SCHEMA_HASH = hashlib.sha1("\n".join(_SCHEMA_MIGRATIONS).encode("utf-8")).hexdigest()[:16]
+
+
+def _schema_is_current(conn):
+    try:
+        cur = conn.cursor()
+        cur.execute("SELECT hash FROM schema_version WHERE id = 1")
+        row = cur.fetchone()
+        cur.close()
+        conn.rollback()
+        return bool(row) and row[0] == _SCHEMA_HASH
+    except psycopg2.Error:
+        conn.rollback()  # tabel penanda belum ada (database baru / belum pernah dimigrasi)
+        return False
+
+
+def _mark_schema_current(conn):
+    try:
+        cur = conn.cursor()
+        cur.execute("CREATE TABLE IF NOT EXISTS schema_version (id INT PRIMARY KEY, hash TEXT NOT NULL, updated_at TIMESTAMPTZ NOT NULL DEFAULT now())")
+        cur.execute(
+            "INSERT INTO schema_version (id, hash) VALUES (1, %s) "
+            "ON CONFLICT (id) DO UPDATE SET hash = EXCLUDED.hash, updated_at = now()",
+            (_SCHEMA_HASH,),
+        )
+        conn.commit()
+        cur.close()
+    except psycopg2.Error:
+        conn.rollback()  # penanda gagal ditulis: tidak fatal, migrasi hanya diulang di cold start berikutnya
+
 
 def _ensure_schema(conn, allow_init=True):
     """Jalankan migrasi ringan. Jalur cepat: semua dalam satu transaksi (SET LOCAL, aman untuk pooler Neon).
@@ -100,6 +136,9 @@ def _ensure_schema(conn, allow_init=True):
     (tabel belum ada / lock timeout) -> dicoba lagi di koneksi berikutnya. Kegagalan dicatat di log."""
     global _schema_ready
     log = logging.getLogger(__name__)
+    if _schema_is_current(conn):
+        _schema_ready = True
+        return
     try:
         cur = conn.cursor()
         cur.execute("SET LOCAL lock_timeout = '3s'")
@@ -107,6 +146,7 @@ def _ensure_schema(conn, allow_init=True):
             cur.execute(stmt)
         conn.commit()
         cur.close()
+        _mark_schema_current(conn)
         _schema_ready = True
         return
     except psycopg2.Error as e:
@@ -149,6 +189,7 @@ def _ensure_schema(conn, allow_init=True):
                 log.error("Migrasi skema dilewati (%s): %s | %s", getattr(e, "pgcode", "?"),
                           stmt[:90].replace("\n", " "), str(e).splitlines()[0] if str(e) else "")
     if not retry:
+        _mark_schema_current(conn)
         _schema_ready = True
 
 
@@ -1191,15 +1232,85 @@ def update_column_letters(file_id, sheet_name, column_letters):
     conn.close()
 
 
+# ---- Cache pembacaan sheet (per proses server) ----
+# Tiap pertanyaan chat / aksi menarik SELURUH isi sheet (JSON besar) dari Neon. Teks JSON-nya disimpan
+# di memori, dan setiap pemakaian divalidasi dengan `xmin` baris itu (nomor transaksi terakhir yang
+# mengubahnya; berganti pada UPDATE apa pun, dari instance server mana pun, termasuk SQL langsung).
+# Jadi data tidak pernah basi, dan yang dikirim Neon hanya 1 nilai kecil, bukan seluruh sheet.
+# Yang dicache adalah TEKS JSON dan setiap pemanggil mendapat hasil json.loads baru, sehingga
+# pemanggil yang mengubah isi list tidak memengaruhi pemanggil lain. SHEET_CACHE_MB=0 mematikannya.
+def _env_mb(name, default):
+    try:
+        return max(0, int(float(os.environ.get(name, default)) * 1024 * 1024))
+    except ValueError:
+        return int(default * 1024 * 1024)
+
+
+_SHEET_CACHE_MAX_BYTES = _env_mb("SHEET_CACHE_MB", 48)
+_SHEET_CACHE_MAX_ITEM = _env_mb("SHEET_CACHE_ITEM_MB", 8)
+_sheet_cache = OrderedDict()  # (file_id, sheet, version) -> (xmin, json_text)
+_sheet_cache_bytes = 0
+_sheet_cache_lock = threading.Lock()
+
+
+def _sheet_cache_get(key):
+    with _sheet_cache_lock:
+        entry = _sheet_cache.get(key)
+        if entry is not None:
+            _sheet_cache.move_to_end(key)
+        return entry
+
+
+def _sheet_cache_drop(key):
+    global _sheet_cache_bytes
+    with _sheet_cache_lock:
+        old = _sheet_cache.pop(key, None)
+        if old is not None:
+            _sheet_cache_bytes -= len(old[1])
+
+
+def _sheet_cache_put(key, xmin, text):
+    global _sheet_cache_bytes
+    if _SHEET_CACHE_MAX_BYTES <= 0 or len(text) > _SHEET_CACHE_MAX_ITEM:
+        return
+    with _sheet_cache_lock:
+        old = _sheet_cache.pop(key, None)
+        if old is not None:
+            _sheet_cache_bytes -= len(old[1])
+        _sheet_cache[key] = (xmin, text)
+        _sheet_cache_bytes += len(text)
+        while _sheet_cache_bytes > _SHEET_CACHE_MAX_BYTES and _sheet_cache:
+            _, evicted = _sheet_cache.popitem(last=False)
+            _sheet_cache_bytes -= len(evicted[1])
+
+
 def get_sheet(file_id, sheet_name, version="working"):
     col = "working_data" if version == "working" else "original_data"
+    key = (str(file_id), sheet_name, version)
+    use_cache = _SHEET_CACHE_MAX_BYTES > 0
     conn = get_conn()
     cur = conn.cursor()
-    cur.execute(f"SELECT {col} FROM sheets WHERE file_id=%s AND sheet_name=%s", (file_id, sheet_name))
-    row = cur.fetchone()
-    cur.close()
-    conn.close()
-    return row[0] if row else None
+    try:
+        cached = _sheet_cache_get(key) if use_cache else None
+        if cached is not None:
+            cur.execute("SELECT xmin::text FROM sheets WHERE file_id=%s AND sheet_name=%s", (file_id, sheet_name))
+            row = cur.fetchone()
+            if row and row[0] == cached[0]:
+                return json.loads(cached[1])
+        if use_cache:
+            cur.execute(f"SELECT xmin::text, {col}::text FROM sheets WHERE file_id=%s AND sheet_name=%s", (file_id, sheet_name))
+            row = cur.fetchone()
+            if not row or row[1] is None:
+                _sheet_cache_drop(key)
+                return None
+            _sheet_cache_put(key, row[0], row[1])
+            return json.loads(row[1])
+        cur.execute(f"SELECT {col} FROM sheets WHERE file_id=%s AND sheet_name=%s", (file_id, sheet_name))
+        row = cur.fetchone()
+        return row[0] if row else None
+    finally:
+        cur.close()
+        conn.close()
 
 
 def update_working_data(file_id, sheet_name, records, columns=None):
