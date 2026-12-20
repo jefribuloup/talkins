@@ -1,7 +1,11 @@
 /*
  * admin.js — halaman /doktordum (statistik pengguna Talkins).
  * Dijalankan ulang oleh router tiap halaman ini dibuka, jadi semua yang dipasang di sini
- * (timer, listener global, request berjalan) dibersihkan saat pindah halaman.
+ * (listener global, request berjalan) dibersihkan saat pindah halaman.
+ *
+ * Tanpa polling otomatis: tiap muat ulang = query ke database Neon, dan itu menahan database tetap
+ * menyala (menghabiskan jatah compute). Data dimuat sekali saat halaman dibuka, lalu hanya saat
+ * tombol Segarkan ditekan, rentang hari diganti, atau tab dibuka lagi setelah data berumur > STALE_MS.
  */
 (function () {
   "use strict";
@@ -10,7 +14,7 @@
   if (!root) return;
 
   var ENDPOINT = root.getAttribute("data-endpoint") || "/api/doktordum/users";
-  var REFRESH_MS = 60000; // muat ulang otomatis tiap 1 menit selama tab terlihat
+  var STALE_MS = 5 * 60 * 1000; // buka tab lagi: muat ulang hanya bila data sudah lebih tua dari ini
   var TZ = "Asia/Makassar";
 
   var $ = function (id) { return document.getElementById(id); };
@@ -26,7 +30,7 @@
 
   var ctl = null;      // request yang sedang berjalan
   var seq = 0;         // penanda request terbaru (abaikan balasan yang sudah usang)
-  var timer = null;
+  var lastLoadAt = 0;  // kapan data terakhir berhasil dimuat
   var alive = true;
 
   function setStatus(msg) {
@@ -122,6 +126,7 @@
       })
       .then(function (data) {
         if (!alive || mine !== seq) return;
+        lastLoadAt = Date.now();
         renderTotals(data.totals);
         renderChart(data.daily || []);
         renderRecent(data.recent || []);
@@ -140,34 +145,22 @@
       });
   }
 
-  function startTimer() {
-    stopTimer();
-    timer = window.setInterval(function () {
-      if (!document.hidden) load();
-    }, REFRESH_MS);
-  }
-  function stopTimer() {
-    if (timer) { window.clearInterval(timer); timer = null; }
-  }
-
   function cleanup() {
     alive = false;
-    stopTimer();
     if (ctl) ctl.abort();
   }
 
   if (btn) btn.addEventListener("click", load);
   if (rangeEl) rangeEl.addEventListener("change", load);
 
-  // Balik ke tab ini setelah lama ditinggal: segarkan langsung
+  // Balik ke tab ini setelah lama ditinggal: segarkan hanya bila datanya sudah basi
   document.addEventListener("visibilitychange", function () {
-    if (alive && !document.hidden) load();
+    if (alive && !document.hidden && Date.now() - lastLoadAt > STALE_MS) load();
   }, { signal: window.MejaRouter ? window.MejaRouter.signal : undefined });
 
-  // Pindah halaman lewat router (tanpa reload) atau menutup tab: hentikan timer & request
+  // Pindah halaman lewat router (tanpa reload) atau menutup tab: hentikan request yang berjalan
   window.addEventListener("mejadata:pageleave", cleanup, { once: true });
   window.addEventListener("pagehide", cleanup, { once: true });
 
   load();
-  startTimer();
 })();
