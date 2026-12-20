@@ -11,7 +11,9 @@ import uuid
 from datetime import datetime, timezone
 
 import psycopg2
+import psycopg2.extensions
 import psycopg2.extras
+from flask import g, has_app_context
 
 DATABASE_URL = (
     os.environ.get("DATABASE_URL")
@@ -88,7 +90,10 @@ _schema_ready = False
 _RETRYABLE_PGCODES = {"42P01", "55P03", "40001", "40P01"}
 
 
-def _ensure_schema(conn):
+_initializing = False  # cegah init_db() memanggil dirinya sendiri lewat get_conn()
+
+
+def _ensure_schema(conn, allow_init=True):
     """Jalankan migrasi ringan. Jalur cepat: semua dalam satu transaksi (SET LOCAL, aman untuk pooler Neon).
     Kalau gagal PERMANEN (mis. indeks unik terbentur data ganda), diulang per perintah supaya satu
     perintah rusak tidak memblokir sisanya dan migrasi tidak diulang di setiap koneksi. Gagal sementara
@@ -106,7 +111,22 @@ def _ensure_schema(conn):
         return
     except psycopg2.Error as e:
         conn.rollback()
-        if getattr(e, "pgcode", None) in _RETRYABLE_PGCODES:
+        code = getattr(e, "pgcode", None)
+        if code == "42P01":
+            # Database baru/kosong: buat tabel inti (init_db) otomatis sekali, lalu ulangi migrasi.
+            # Jadi pindah ke database baru cukup ganti DATABASE_URL, tanpa langkah manual.
+            global _initializing
+            if allow_init and not _initializing:
+                _initializing = True
+                try:
+                    init_db()
+                except Exception:
+                    log.exception("Pembuatan tabel awal gagal")
+                finally:
+                    _initializing = False
+                return _ensure_schema(conn, allow_init=False)
+            return
+        if code in _RETRYABLE_PGCODES:
             return  # coba lagi di koneksi berikutnya
     except Exception:
         conn.rollback()
@@ -132,7 +152,106 @@ def _ensure_schema(conn):
         _schema_ready = True
 
 
+class _Shared:
+    """Satu koneksi nyata yang dipakai bergantian oleh semua query dalam SATU request."""
+
+    def __init__(self, raw):
+        self.raw = raw
+        self.in_use = False
+        self.last_used = time.monotonic()
+
+    def usable(self):
+        """Koneksi masih hidup? Kalau lama menganggur (mis. menunggu balasan AI), uji dulu dengan SELECT 1."""
+        if self.raw.closed:
+            return False
+        if time.monotonic() - self.last_used > 20:
+            try:
+                cur = self.raw.cursor()
+                cur.execute("SELECT 1")
+                cur.close()
+                self.raw.rollback()
+            except Exception:
+                return False
+        return True
+
+    def release(self):
+        try:
+            if not self.raw.closed:
+                if self.raw.status != psycopg2.extensions.STATUS_READY:
+                    self.raw.rollback()  # sama seperti close() biasa: perubahan yang belum di-commit dibuang
+                if self.raw.autocommit:
+                    self.raw.autocommit = False
+        except Exception:
+            pass
+        self.in_use = False
+        self.last_used = time.monotonic()
+
+
+class _Handle:
+    """Pegangan sekali pakai ke koneksi bersama. Dipakai persis seperti koneksi biasa, tetapi close()
+    hanya mengembalikannya ke request (koneksi nyata ditutup di akhir request). Dua kali close() aman."""
+
+    __slots__ = ("_shared", "_released")
+
+    def __init__(self, shared):
+        object.__setattr__(self, "_shared", shared)
+        object.__setattr__(self, "_released", False)
+
+    def __getattr__(self, name):
+        return getattr(self._shared.raw, name)
+
+    def __setattr__(self, name, value):
+        setattr(self._shared.raw, name, value)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self._shared.raw.__exit__(exc_type, exc, tb)  # commit / rollback seperti `with conn:` biasa
+        return False
+
+    def close(self):
+        if not self._released:
+            object.__setattr__(self, "_released", True)
+            self._shared.release()
+
+
+def _safe_close(conn):
+    try:
+        conn.close()
+    except Exception:
+        pass
+
+
+def close_request_conn(exc=None):
+    """Dipasang sebagai app.teardown_appcontext: tutup koneksi bersama saat request selesai."""
+    shared = g.pop("_tk_conn", None)
+    if shared is not None:
+        _safe_close(shared.raw)
+
+
 def get_conn():
+    """Di dalam request Flask: satu koneksi dipakai ulang untuk semua query request itu (hemat waktu
+    database menyala dan jumlah koneksi). Panggilan bersarang (koneksi sedang dipegang fungsi lain) dan
+    pemanggilan di luar request (thread latar, skrip) tetap mendapat koneksi baru yang terpisah."""
+    if not has_app_context():
+        return _new_conn()
+    shared = g.get("_tk_conn")
+    if shared is not None and shared.in_use:
+        return _new_conn()
+    if shared is None or not shared.usable():
+        if shared is not None:
+            _safe_close(shared.raw)
+        fresh = _Shared(_new_conn())
+        stale = g.get("_tk_conn")  # mungkin terisi selama pembuatan tabel awal (init_db)
+        if stale is not None and stale is not shared:
+            _safe_close(stale.raw)
+        g._tk_conn = shared = fresh
+    shared.in_use = True
+    return _Handle(shared)
+
+
+def _new_conn():
     if not DATABASE_URL:
         raise RuntimeError("DATABASE_URL / POSTGRES_URL belum di-set di environment variable")
     # Neon (scale-to-zero) kadang menolak/memutus koneksi pertama: coba lagi sebentar sebelum menyerah
