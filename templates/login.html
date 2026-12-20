@@ -160,6 +160,9 @@
 
     goRegister.addEventListener("click", function () { goTo("/daftar"); });
 
+    if (params.get("verify") === "1" && document.getElementById("formRegister")) {
+      showVerifySent(document.getElementById("formRegister"), params.get("email") || "");
+    }
     var urlErr = params.get("error");
     if (urlErr) showError(urlErr);
 
@@ -222,11 +225,16 @@
       if (!box) return;
       document.getElementById("verifyEmail").textContent = email || "";
       form.style.display = "none";   // .login-form { display:flex } menimpa atribut hidden
+      var googleParts = [btnBox, fallback, document.querySelector(".login-divider")].filter(Boolean);
+      googleParts.forEach(function (el) { el.style.display = "none"; });
       box.hidden = false;
       errEl.hidden = true;
+      btnBox.style.opacity = "";
+      btnBox.style.pointerEvents = "";
       document.getElementById("verifyBack").onclick = function () {
         box.hidden = true;
         form.style.display = "";
+        googleParts.forEach(function (el) { el.style.display = ""; });
       };
     }
 
@@ -267,6 +275,11 @@
       send(1)
         .then(function (r) {
           if (r.ok && r.body.redirect) { goTo(r.body.redirect); return; }
+          if (r.ok && r.body.verify) {  // daftar Google: akun baru jadi setelah tautan di email diklik
+            busy = false;
+            showVerifySent(document.getElementById("formRegister"), r.body.email);
+            return;
+          }
           if (r.body.detail) console.warn("Login Google gagal di server:", r.body.detail);
           throw r.body.error || "failed";
         })
