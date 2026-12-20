@@ -196,6 +196,9 @@ def _google_finish(profile, mode="register"):
             # /login hanya untuk akun yang sudah ada; /daftar membuat akun baru (atau langsung masuk bila sudah ada)
             if mode == "login":
                 return "not_registered", False
+        if not db.find_user_by_google_sub(sub):
+            # Pendaftar Google baru juga wajib klik tautan di emailnya sebelum akun dibuat
+            return _google_pending(sub, email, profile), False
         user = db.upsert_user(
             google_sub=sub,
             email=email,
@@ -210,6 +213,40 @@ def _google_finish(profile, mode="register"):
         _report("Login Google gagal")
         return "failed", False
     return None, is_new
+
+
+def email_of(profile):
+    return (profile.get("email") or "").lower()
+
+
+def _google_pending(sub, email, profile):
+    """Simpan pendaftaran Google yang menunggu verifikasi dan kirim tautannya.
+    Return kode error, atau "verify" bila email sudah terkirim (belum ada akun, belum login)."""
+    if guard.check("auth_register_mail", ip="mail:" + _sha256(email)[:32]):
+        return "rate_limited"
+    base = _reset_base_url()
+    if not base or not mailer.is_configured():
+        return "mail_not_configured"
+    name = profile.get("name") or email.split("@")[0]
+    token = secrets.token_urlsafe(32)
+    db.create_pending_registration(
+        _sha256(token), None, name, email, None, VERIFY_MINUTES,
+        google_sub=sub, picture=profile.get("picture"),
+    )
+    try:
+        mailer.send_registration_verify(
+            email, name, f"{base}/verifikasi-email?token={token}", VERIFY_MINUTES,
+            "en" if request.accept_languages.best_match(["id", "en"]) == "en" else "id",
+        )
+    except Exception:
+        _report("Gagal mengirim email verifikasi (Google)")
+        try:
+            db.delete_pending_registration(_sha256(token))
+        except Exception:
+            pass
+        return "email_failed"
+    request._verify_email = email
+    return "verify"
 
 
 def _mode(value):
@@ -658,8 +695,12 @@ def register_routes(app):
         except Exception:  # jaring pengaman: apa pun yang lolos tetap tercatat dan dijawab JSON
             _report("One Tap: galat tak terduga")
             return _json_error("failed", 500, detail=getattr(request, "_login_detail", None))
+        if code_err == "verify":
+            return jsonify({"ok": True, "verify": True, "email": getattr(request, "_verify_email", email_of(profile))})
         if code_err:
-            status = 403 if code_err in ("email_unverified", "not_registered") else 409 if code_err == "email_manual" else 500
+            status = (403 if code_err in ("email_unverified", "not_registered") else 409 if code_err == "email_manual"
+                      else 429 if code_err == "rate_limited" else 503 if code_err == "mail_not_configured"
+                      else 502 if code_err == "email_failed" else 500)
             extra = {"detail": getattr(request, "_login_detail", None)} if status == 500 else {}
             return _json_error(code_err, status, **extra)
         return jsonify({
@@ -710,6 +751,8 @@ def register_routes(app):
             return _fail("failed", mode)
 
         code_err, is_new = _google_finish(profile, mode)
+        if code_err == "verify":
+            return redirect("/daftar?" + urlencode({"verify": "1", "email": getattr(request, "_verify_email", "")}))
         if code_err:
             return _fail(code_err, mode)
         return redirect("/dashboard" if is_new else next_url)
