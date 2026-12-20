@@ -1040,17 +1040,30 @@ body > main { width: 100%; min-width: 0; box-sizing: border-box; }
 @media (max-width: 400px) { .filelist-body.is-grid { grid-template-columns: minmax(0, 1fr); } .view-btn span { display: none; } }
 
 /* ---------- Footer: pernyataan independensi & merek dagang ---------- */
-.footer-independent {
+/* Pembungkus selebar grid footer (1100px, di tengah) supaya teks sejajar dengan kolom di atasnya;
+   panjang baris dibatasi pada paragrafnya agar tetap nyaman dibaca di layar lebar. */
+.footer-note {
   box-sizing: border-box;
   max-width: 1100px;
   margin: 28px auto 0;
-  padding-right: max(0px, calc(100% - 110ch)); /* baris teks tetap nyaman dibaca di layar lebar */
+}
+.footer-independent {
+  max-width: 100ch;
+  margin: 0;
   font-size: 12px;
   line-height: 1.7;
   color: var(--text-muted);
+  text-wrap: pretty;
   overflow-wrap: anywhere;
 }
-.footer-independent + .footer-bottom { margin-top: 20px; }
+.footer-note + .footer-bottom { margin-top: 24px; }
 @media (max-width: 639.98px) {
-  .footer-independent { margin-top: 24px; font-size: 11.5px; }
+  .footer-note { margin-top: 24px; }
+  .footer-independent { font-size: 11.5px; }
+}
+
+/* Footer di layar sempit: kolom "Cara Kerja" selebar baris (tidak terpotong di separuh lebar) dan baris tautan lega */
+.footer-col a, .footer-linkbtn { line-height: 1.4; }
+@media (max-width: 860px) {
+  .footer-grid > .footer-col:last-child { grid-column: 1 / -1; }
 }
