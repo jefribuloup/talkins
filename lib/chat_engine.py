@@ -414,18 +414,81 @@ def _refusal_text(file_id, sheet_names, lang):
 
 # ---------- API dipakai route Flask ----------
 
-_LANG_NAMES = {"id": "Indonesia", "en": "English"}
+_LANG_NAMES = {"id": "Indonesian (Bahasa Indonesia)", "en": "English"}
+
+# Kata penanda bahasa (kata yang sama di dua bahasa sengaja tidak dimasukkan: data, total, chart, bar, per, sheet, dll.)
+_ID_WORDS = frozenset("""
+yang dan di ke dari untuk dengan adalah ini itu apa apakah berapa siapa bagaimana kenapa mengapa kapan dimana
+mana tolong buatkan buat tampilkan tunjukkan hitung cari urutkan jumlah rata semua setiap saya aku kamu anda
+tidak bukan bisa dapat ada sudah belum akan juga lebih paling terbanyak tertinggi terendah terbesar terkecil
+berdasarkan menurut antara dalam pada oleh atau jika kalau sebagai seperti hanya saja bantu jelaskan ringkas
+ubah ganti hapus tambah isi kolom baris penjualan pasien usia umur gaji karyawan divisi bulan tahun hari harga
+nama wilayah kota provinsi produk pelanggan sebutkan berikan lihat sekarang kemarin besok minggu kategori
+yg dgn utk gmn bgmn tdk jg sy gw udah dong deh nih sih makasih terima kasih mohon silakan tentang soal
+""".split())
+_EN_WORDS = frozenset("""
+the a an of and or in on at to for from with by is are was were be been what which who whom whose how many much
+why when where show list give tell make create display plot draw calculate find sort count average me my you your
+i we it this that these those there please can could would should do does did not all each than most least
+highest lowest top between about over under only also into as if has have had will sales patients age salary
+employees department month year day price amount column row region city product customers explain summarize
+change replace delete remove add fill thanks thank help now yesterday tomorrow week category
+""".split())
+_WORD_RE = re.compile(r"[a-zA-ZÀ-ÿ]+(?:'[a-z]+)?")
 
 
-def _language_hint(lang):
-    """Petunjuk bahasa jawaban: ikut bahasa yang dipakai user di pesannya; kalau pesannya
-    ambigu/campuran/sangat singkat, ikut bahasa antarmuka yang sedang aktif di aplikasi."""
+def detect_language(text):
+    """'id' / 'en' bila salah satu jelas lebih dominan, selain itu None (campuran, singkat, atau bahasa lain)."""
+    words = [w.lower() for w in _WORD_RE.findall(text or "")]
+    id_hits = sum(1 for w in words if w in _ID_WORDS)
+    en_hits = sum(1 for w in words if w.split("'")[0] in _EN_WORDS)
+    if id_hits > en_hits:
+        return "id"
+    if en_hits > id_hits:
+        return "en"
+    return None
+
+
+def resolve_reply_language(message, history, ui_lang):
+    """(kode_bahasa, yakin). Urutan: bahasa pesan ini -> (kalau pesan sangat pendek) bahasa pesan user
+    sebelumnya -> bahasa antarmuka. `yakin` False berarti bahasa pesan tidak bisa dipastikan (campuran
+    atau bahasa lain): AI diminta ikut bahasa pesan user, dan teks baku server memakai bahasa antarmuka."""
+    ui = ui_lang if ui_lang in _LANG_NAMES else "id"
+    found = detect_language(message)
+    if found:
+        return found, True
+    if len(_WORD_RE.findall(message or "")) <= 3:  # "ok", "bar chart", "yang itu": lanjutkan bahasa percakapan
+        for item in reversed(history or []):
+            if item.get("role") == "user":
+                found = detect_language(item.get("content", ""))
+                if found:
+                    return found, True
+    return ui, False
+
+
+def _language_directive(lang, sure):
+    """Perintah bahasa jawaban, ditaruh di AKHIR system prompt (yang paling diingat model)."""
     name = _LANG_NAMES.get(lang, _LANG_NAMES["id"])
+    if sure:
+        return (
+            "\n\nBAHASA JAWABAN (WAJIB / MANDATORY):\n"
+            f"The user's latest message is in {name}. Write the ENTIRE answer in {name}: explanations, headings, "
+            "chart titles, and notes. Do NOT switch to Indonesian just because these instructions, the data, the "
+            "column names, or the server feedback are in Indonesian. Keep SQL, column names, and code blocks as they are."
+        )
     return (
-        "\n\nBahasa jawaban: gunakan bahasa yang dipakai user di pesan terakhirnya. "
-        f"Kalau pesannya ambigu, campuran, atau sangat singkat, jawab dalam bahasa {name} "
-        "(bahasa antarmuka aplikasi yang sedang aktif)."
+        "\n\nBAHASA JAWABAN (WAJIB / MANDATORY):\n"
+        "Answer in the same language the user wrote their latest message in (including chart titles and notes), "
+        "even when these instructions, the data, or the server feedback are in a different language. "
+        f"Only if the message's language is truly unclear, use {name}. Keep SQL, column names, and code blocks as they are."
     )
+
+
+def _language_tail(lang, sure):
+    """Pengingat singkat di ujung tiap giliran (pesan user dan umpan balik server yang berbahasa Indonesia)."""
+    if sure:
+        return f"\n\n[Answer language: {_LANG_NAMES.get(lang, _LANG_NAMES['id'])}]"
+    return "\n\n[Answer language: same as the user's question]"
 
 
 MAX_QUERIES = 4                # maksimal query SQL per pertanyaan
@@ -506,6 +569,7 @@ CHART_RULES = (
     "jangan menjawab dengan teks saja; balas HANYA dengan:\n"
     '```chart\n{"type": "donut", "title": "judul singkat", "sql": "SELECT kategori, COUNT(*) FROM tabel GROUP BY 1 ORDER BY 2 DESC"}\n```\n'
     "- type: donut, pie, bar (batang tegak), hbar (batang mendatar, hanya kalau diminta), atau line. SQL wajib mengembalikan 2 kolom: label lalu angka.\n"
+    "- title ditulis dalam bahasa yang dipakai user.\n"
     "- Untuk line, urutkan menurut waktu. Server yang menghitung dan menggambar; jangan tulis angkanya.\n"
     "- Kalau user tidak menyebut datanya (mis. 'buatkan chart donut'), pakai topik percakapan terakhir.\n"
     "- Tipe diagram lain belum didukung: katakan terus terang dan tawarkan yang tersedia."
@@ -596,7 +660,7 @@ def _result_text(result):
     return f"HASIL QUERY ({len(result['rows'])} baris):\n{buf.getvalue()}{note}"
 
 
-def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, lang, report):
+def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, lang, report, lang_sure=True):
     """README + SQL bertahap. Return (jawaban, provider)."""
     sheets = {}
     for i, s in enumerate(relevant_sheets):
@@ -611,13 +675,15 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
     started = time.time()
     with DataQuery(sheets) as dq:
         system = (
-            SYSTEM_PROMPT + _language_hint(lang)
+            SYSTEM_PROMPT
             + _edit_rules()
             + CHART_RULES
             + "\n\nREADME DATA:\n" + readme
             + "\n\nSKEMA SQL:\n" + dq.schema_text()
+            + _language_directive(lang, lang_sure)
         )
-        turns, prompt = list(history), message
+        tail = _language_tail(lang, lang_sure)
+        turns, prompt = list(history), message + tail
         report(45, "think")
         wants_chart = bool(_CHART_WORDS.search(message))
         retried, last_result = False, None
@@ -665,7 +731,7 @@ def _answer_with_data(file_id, message, history, sheet_names, relevant_sheets, l
             if step == MAX_QUERIES - 1 or time.time() - started > QUERY_BUDGET_SECONDS:
                 feedback += "\n\nJANGAN meminta query lagi. Berikan jawaban akhir dari hasil yang sudah ada."
             turns += [{"role": "user", "content": prompt}, {"role": "assistant", "content": answer}]
-            prompt = feedback
+            prompt = feedback + tail  # umpan balik server berbahasa Indonesia: ingatkan bahasa jawabannya
             report(base + 5, "analyze")
 
     if wants_chart:
@@ -710,12 +776,15 @@ def ask(session_id, file_id, message, lang="id", on_progress=None, regenerate=Fa
                 del history[i:i + 2]
                 break
 
+    # Bahasa jawaban mengikuti bahasa pertanyaan user (bukan bahasa tombol ID/EN di antarmuka)
+    lang, lang_sure = resolve_reply_language(message, history, lang)
+
     token = _deadline.set(time.time() + ASK_DEADLINE_SECONDS)
     try:
         sheet_names = db.list_sheet_names(file_id)
         relevant_sheets = _select_relevant_sheets(file_id, message, history, sheet_names)
         answer, provider_used, command = _answer_with_data(
-            file_id, message, history, sheet_names, relevant_sheets, lang, report
+            file_id, message, history, sheet_names, relevant_sheets, lang, report, lang_sure
         )
     finally:
         _deadline.reset(token)
