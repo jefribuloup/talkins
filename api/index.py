@@ -312,7 +312,7 @@ def _bilingual(id_text, en_text):
 
 # Tanggal pembaruan per halaman: ubah hanya untuk halaman yang isinya berubah.
 PRIVACY_UPDATED = ("13 Desember 2026", "13 December 2026")
-TERMS_UPDATED = ("5 November 2026", "5 November 2026")
+TERMS_UPDATED = ("20 Desember 2026", "20 December 2026")
 
 
 def _legal_context(updated):
