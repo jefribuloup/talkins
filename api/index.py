@@ -38,6 +38,9 @@ app = Flask(
     static_folder="../static",
 )
 
+# Tutup koneksi database bersama di akhir tiap request (lihat db.get_conn)
+app.teardown_appcontext(db.close_request_conn)
+
 
 def _load_secret_key():
     """SECRET_KEY menandatangani cookie sesi. Di produksi (Vercel) wajib diisi nilai acak yang kuat:
