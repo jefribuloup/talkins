@@ -161,8 +161,31 @@
       paraBuf = [];
     };
 
-    for (const line of lines) {
+    // Tabel Markdown: baris judul "| a | b |", lalu pemisah "|---|:--:|", lalu baris data
+    const splitRow = (row) => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+    const isSeparator = (row) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(row) && row.includes("-");
+    const flushTable = (rows, aligns) => {
+      const cell = (tag, text, i) =>
+        `<${tag}${aligns[i] ? ` style="text-align:${aligns[i]}"` : ""}>${renderInlineMd(text)}</${tag}>`;
+      const head = rows[0].map((c, i) => cell("th", c, i)).join("");
+      const body = rows.slice(1).map((r) => `<tr>${rows[0].map((_, i) => cell("td", r[i] || "", i)).join("")}</tr>`).join("");
+      html.push(`<div class="chat-table-wrap"><table class="chat-md-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`);
+    };
+
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
       const trimmed = line.trim();
+      if (trimmed.includes("|") && i + 1 < lines.length && isSeparator(lines[i + 1]) && splitRow(trimmed).length > 1) {
+        flushPara();
+        flushList();
+        const aligns = splitRow(lines[i + 1]).map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : ""));
+        const rows = [splitRow(trimmed)];
+        i += 2;
+        while (i < lines.length && lines[i].includes("|") && lines[i].trim() !== "") rows.push(splitRow(lines[i++]));
+        i--; // for akan menaikkan lagi
+        flushTable(rows, aligns);
+        continue;
+      }
       const headerM = trimmed.match(/^(#{1,6})\s+(.*)$/);
       const bulletM = trimmed.match(/^[-*]\s+(.*)$/);
       const numberM = trimmed.match(/^\d+\.\s+(.*)$/);
@@ -2185,6 +2208,12 @@
     ".chat-star.on{color:var(--accent)}.chat-star.on svg{fill:currentColor}" +
     ".chat-bot-actions .chat-stars{display:flex;align-items:center;margin:0 4px}";
   document.head.appendChild(botStyle);
+  botStyle.textContent +=
+    ".chat-table-wrap{overflow-x:auto;max-width:100%;margin:8px 0}" +
+    ".chat-md-table{border-collapse:collapse;font-size:12.5px;min-width:100%}" +
+    ".chat-md-table th,.chat-md-table td{border:1px solid var(--grid-line,#333);padding:6px 10px;text-align:left;vertical-align:top}" +
+    ".chat-md-table th{background:rgba(127,127,127,.16);font-weight:600;white-space:nowrap}" +
+    ".chat-md-table tbody tr:nth-child(even){background:rgba(127,127,127,.07)}";
   window.addEventListener("mejadata:pageleave", () => {
     botStyle.remove();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
