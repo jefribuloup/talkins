@@ -22,6 +22,7 @@ Yang diubah hanya salinan kerja di server; file di komputer maupun spreadsheet o
 - Ubah data atau buat kolom baru lewat chat (pratinjau dulu, lalu **Terapkan**)
 - Indikator progres, salin, dan kirim ulang pertanyaan
 - Hanya menjawab seputar isi file atau spreadsheet yang dimasukkan
+- Bahasa jawaban chatbot mengikuti bahasa pertanyaan user (Indonesia, English, atau bahasa lain), bukan bahasa tombol ID/EN
 - Bahasa awal otomatis menurut negara pengunjung (Indonesia → Indonesia, negara lain → English); bisa diganti lewat tombol ID/EN
 
 **Olah data**
